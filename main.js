@@ -43,7 +43,7 @@ function ensureDirs() {
 function newCapturePath(ext) {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
-  const base = `Snag_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  const base = `Kadraj_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
   let f = path.join(CAPTURE_DIR, `${base}.${ext}`);
   let i = 2;
   while (fs.existsSync(f)) f = path.join(CAPTURE_DIR, `${base}_${i++}.${ext}`);
@@ -1014,7 +1014,7 @@ function setupIpc() {
   });
   ipcMain.handle('doc:saveAs', async (e, { dataURL, name }) => {
     const r = await dialog.showSaveDialog(mainWin, {
-      defaultPath: path.join(app.getPath('desktop'), name || 'Snag.png'),
+      defaultPath: path.join(app.getPath('desktop'), name || 'Kadraj.png'),
       filters: [{ name: 'PNG', extensions: ['png'] }, { name: 'JPEG', extensions: ['jpg'] }],
     });
     if (r.canceled || !r.filePath) return null;
