@@ -38,16 +38,23 @@ const ICONS = {
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  cutout: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.2 7.4L20 17M8.2 16.6L20 7"/>',
+  bg: '<path d="M4 20h16"/><path d="M7 16.5l8.5-8.5 4 4-6.5 6.5H8z"/><path d="M4 4h2M4 8h2M8 4h2"/>',
+  rotl: '<path d="M4 12a8 8 0 108-8H9"/><path d="M11 1L8 4l3 3"/>',
+  rotr: '<path d="M20 12a8 8 0 11-8-8h3"/><path d="M13 1l3 3-3 3"/>',
+  fliph: '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7l-5 5 5 5zM15 7l5 5-5 5z"/>',
+  flipv: '<path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9l5-5 5 5zM7 15l5 5 5-5z"/>',
+  simplify: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h6M7 13h10M7 17h4"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
 const TOOLS = [
-  ['select', 'Seç / taşı', 'V'], ['crop', 'Kırp', 'C'], ['smart', 'Akıllı taşı', 'M'], ['ocr', 'Metin tanıma', 'O'], null,
+  ['select', 'Seç / taşı', 'V'], ['crop', 'Kırp', 'C'], ['cutout', 'Kesip çıkar', 'X'], ['smart', 'Akıllı taşı', 'M'], ['ocr', 'Metin tanıma', 'O'], ['bg', 'Arka plan silgisi', 'G'], null,
   ['arrow', 'Ok', 'A'], ['line', 'Çizgi', 'L'], ['rect', 'Dikdörtgen', 'R'], ['ellipse', 'Elips', 'E'], null,
   ['text', 'Metin', 'T'], ['callout', 'Etiket (kutulu metin)', 'K'], ['step', 'Adım numarası', 'N'], null,
   ['highlight', 'Vurgulayıcı', 'H'], ['pen', 'Serbest çizim', 'P'], ['blur', 'Bulanıklaştır', 'B'],
 ];
-const TOOL_NAMES = Object.fromEntries(TOOLS.filter(Boolean).map(([id, name]) => [id, name]));
+const TOOL_NAMES = { ...Object.fromEntries(TOOLS.filter(Boolean).map(([id, name]) => [id, name])), cursor: 'Fare imleci', simple: 'Sadeleştirilmiş öğe' };
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#0a84ff', '#5e5ce6', '#ff2d55', '#1c1c1e', '#8e8e93', '#ffffff'];
 
 let lib = [];
@@ -224,10 +231,11 @@ function renderProps() {
   if (info.show.fontSize) {
     html += `<div><h3>Boyut</h3><div class="range"><input type="range" id="pSize" min="10" max="120" value="${v.fontSize || 28}"><span>${v.fontSize || 28}</span></div></div>`;
   }
-  if (info.show.fill || info.show.shadow) {
+  if (info.show.fill || info.show.shadow || info.show.soft) {
     html += '<div><h3>Stil</h3>';
     if (info.show.fill) html += `<div class="toggle ${v.fill ? 'on' : ''}" data-toggle="fill"><span>${info.fillLabel}</span><span class="switch"></span></div>`;
     if (info.show.shadow) html += `<div class="toggle ${v.shadow ? 'on' : ''}" data-toggle="shadow"><span>Gölge</span><span class="switch"></span></div>`;
+    if (info.show.soft) html += `<div class="toggle ${v.soft ? 'on' : ''}" data-toggle="soft"><span>Yumuşak bulanıklık (kapalıysa piksel)</span><span class="switch"></span></div>`;
     html += '</div>';
   }
   if (info.show.crop) {
@@ -266,6 +274,29 @@ function renderProps() {
       bulup otomatik karartır. Görüntü bilgisayarınızda taranır, hiçbir yere gönderilmez.</div>
       <div class="btn-row" style="margin-top:8px"><button class="sbtn primary" id="pRedact">${svg('shield')}Hassas bilgileri karart</button></div></div>`;
   }
+  if (info.kind === 'cutout') {
+    const st = Editor.style('cutout');
+    html += `<div><h3>Kesip çıkar</h3><div class="seg" id="pAxis">
+        <button class="sbtn ${st.axis !== 'x' ? 'on' : ''}" data-axis="y">Yatay şerit</button><button class="sbtn ${st.axis === 'x' ? 'on' : ''}" data-axis="x">Dikey şerit</button></div></div>
+      <div><h3>Birleşme yeri</h3><div class="seg" id="pSeam">${[['none', 'Düz'], ['torn', 'Yırtık'], ['wave', 'Dalga'], ['saw', 'Testere']].map(([id, n]) =>
+        `<button class="sbtn ${(st.seam || 'torn') === id ? 'on' : ''}" data-seam="${id}">${n}</button>`).join('')}</div>
+      <div class="hint" style="margin-top:8px">Çıkarmak istediğiniz şeridi sürükleyin; kalan parçalar birleştirilir. Ctrl+Z geri alır.</div></div>`;
+  }
+  if (info.kind === 'bg') {
+    const tol = Editor.style('bg').tol;
+    html += `<div><h3>Tolerans</h3><div class="range"><input type="range" id="pTol" min="0" max="100" value="${tol}"><span>${tol}</span></div>
+      <div class="hint" style="margin-top:8px">Silmek istediğiniz renge tıklayın: ona bağlı benzer renkler saydam olur. Tolerans yükseldikçe daha çok renk silinir.</div>
+      <div class="btn-row" style="margin-top:8px"><button class="sbtn primary" id="pBgAuto">${svg('bg')}Arka planı otomatik kaldır</button></div>
+      <div class="hint" style="margin-top:8px">Saydam kısımlar PNG'de ve panoda saydam kalır.</div></div>`;
+  }
+  if (info.kind === 'simple' && info.selected) {
+    html += '<div class="hint">Sadeleştirilmiş öğe: sürükleyerek taşıyın, <kbd>Del</kbd> ile kaldırın (asıl görüntü geri görünür).</div>';
+  }
+  if (info.kind === 'cursor') {
+    const pct = Math.round((v.scale || 1) * 100);
+    html += `<div><h3>Boyut</h3><div class="range"><input type="range" id="pCurSize" min="30" max="400" step="10" value="${pct}"><span>%${pct}</span></div></div>
+      <div class="hint">Sürükleyerek taşıyın, köşelerden büyütüp küçültün. <kbd>Del</kbd> imleci kaldırır.</div>`;
+  }
   if (info.kind === 'step' && !info.selected) {
     html += '<div class="hint">Her tıklama bir sonraki numarayı ekler.</div>';
   }
@@ -281,8 +312,25 @@ function renderProps() {
       <button class="sbtn danger" id="pDel" title="Sil (Del)">${svg('trash')}Sil</button></div></div>`;
   }
   if (info.size) {
-    html += `<div style="margin-top:auto"><h3>Görüntü</h3><div class="hint">${info.size.w} × ${info.size.h} px</div>
+    const f = info.frame;
+    html += `<div style="margin-top:auto"><h3>Kenarlık ve kenar</h3>
+      <div class="range"><input type="range" id="pBorder" min="0" max="40" value="${f.border}"><span>${f.border} px</span></div>
+      <div class="swatches small" style="margin-top:8px">${['#1c1c1e', '#ffffff', '#8e8e93', '#ff3b30', '#ff9500', '#34c759', '#0a84ff', '#5e5ce6'].map((c) =>
+        `<button class="sw ${f.color.toLowerCase() === c ? 'active' : ''}" style="background:${c}" data-fcolor="${c}" title="Kenarlık rengi ${c}"></button>`).join('')}</div>
+      <div class="seg" id="pEdge" style="margin-top:8px">${[['none', 'Düz'], ['torn', 'Yırtık'], ['wave', 'Dalga'], ['saw', 'Testere']].map(([id, n]) =>
+        `<button class="sbtn ${f.edge === id ? 'on' : ''}" data-edge="${id}">${n}</button>`).join('')}</div>
+      ${f.edge !== 'none' ? `<div class="seg" id="pSides" style="margin-top:6px">${[['t', 'Üst'], ['r', 'Sağ'], ['b', 'Alt'], ['l', 'Sol']].map(([id, n]) =>
+        `<button class="sbtn ${f.sides.includes(id) ? 'on' : ''}" data-side="${id}">${n}</button>`).join('')}</div>` : ''}
+      <div class="toggle ${f.shadow ? 'on' : ''}" id="pFShadow" style="margin-top:4px"><span>Gölge</span><span class="switch"></span></div></div>
+      <div><h3>Görüntü</h3><div class="hint">${info.size.w} × ${info.size.h} px</div>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="sbtn" id="pRotL" title="Sola döndür">${svg('rotl')}</button><button class="sbtn" id="pRotR" title="Sağa döndür">${svg('rotr')}</button>
+        <button class="sbtn" id="pFlipH" title="Yatay çevir">${svg('fliph')}</button><button class="sbtn" id="pFlipV" title="Dikey çevir">${svg('flipv')}</button></div>
+      <div class="resize-row"><input type="number" id="pW" min="1" value="${info.size.w}" aria-label="Genişlik"><span>×</span>
+        <input type="number" id="pH" min="1" value="${info.size.h}" aria-label="Yükseklik"><span>px</span><button class="sbtn" id="pResize" title="Görüntüyü bu boyuta getir (en-boy oranı korunur)">Boyutlandır</button></div>
       <div class="btn-row" style="margin-top:8px">${info.kind !== 'blur' ? `<button class="sbtn" id="pRedact2" title="Hassas bilgileri bul ve karart">${svg('shield')}Akıllı karartma</button>` : ''}
+      <button class="sbtn" id="pSimplify" title="Yazıları çubuklara, resimleri düz renk bloklarına çevirir">${svg('simplify')}${simplifying ? 'Sadeleştiriliyor…' : 'Sadeleştir'}</button>
+      <button class="sbtn" id="pAddCursor" title="Görüntüye taşınabilir bir fare imleci ekle">${svg('select')}İmleç ekle</button>
       <button class="sbtn danger" id="pClear">Tüm açıklamaları temizle</button></div></div>`;
   }
   el.innerHTML = html;
@@ -298,6 +346,8 @@ function renderProps() {
   };
   bindRange('#pWidth', 'width');
   bindRange('#pSize', 'fontSize');
+  const cs = $('#pCurSize');
+  if (cs) cs.oninput = () => { cs.nextElementSibling.textContent = `%${cs.value}`; Editor.setProp('scale', Number(cs.value) / 100); };
   el.querySelectorAll('[data-toggle]').forEach((t) => {
     t.onclick = () => { const on = !t.classList.contains('on'); Editor.setProp(t.dataset.toggle, on); renderProps(); };
   });
@@ -314,8 +364,61 @@ function renderProps() {
   on('#pPutBack', () => Editor.putBack());
   on('#pDel', () => Editor.deleteSel());
   on('#pClear', () => Editor.clearAll());
+  on('#pAddCursor', () => { setTool('select'); Editor.addCursor(); });
+  on('#pRotL', () => Editor.rotate(-1));
+  on('#pRotR', () => Editor.rotate(1));
+  on('#pFlipH', () => Editor.flip(true));
+  on('#pFlipV', () => Editor.flip(false));
+  on('#pSimplify', simplifyImage);
+  on('#pBgAuto', async () => { const n = await Editor.removeEdges(); toast(n ? 'Arka plan kaldırıldı' : 'Kenarlarda tek renkli bir arka plan bulunamadı', 3000); });
+  const pw = $('#pW'), ph = $('#pH');
+  if (pw) {
+    const ratio = info.size.h / info.size.w;
+    pw.oninput = () => { ph.value = Math.max(1, Math.round(pw.value * ratio)); };
+    ph.oninput = () => { pw.value = Math.max(1, Math.round(ph.value / ratio)); };
+    const go = () => { const w = Number(pw.value); if (w >= 1 && w !== info.size.w) Editor.resize(w / info.size.w); };
+    $('#pResize').onclick = go;
+    for (const i of [pw, ph]) i.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  }
+  const bd = $('#pBorder');
+  if (bd) bd.oninput = () => { bd.nextElementSibling.textContent = `${bd.value} px`; Editor.setFrame({ border: Number(bd.value) }); };
+  el.querySelectorAll('[data-fcolor]').forEach((b) => { b.onclick = () => { Editor.setFrame({ color: b.dataset.fcolor, border: info.frame.border || 6 }); renderProps(); }; });
+  el.querySelectorAll('[data-edge]').forEach((b) => { b.onclick = () => { Editor.setFrame({ edge: b.dataset.edge }); renderProps(); }; });
+  el.querySelectorAll('[data-side]').forEach((b) => {
+    b.onclick = () => {
+      const s = info.frame.sides, id = b.dataset.side;
+      const next = s.includes(id) ? s.replace(id, '') : 'trbl'.split('').filter((c) => s.includes(c) || c === id).join('');
+      if (next) { Editor.setFrame({ sides: next }); renderProps(); }
+    };
+  });
+  on('#pFShadow', () => { Editor.setFrame({ shadow: !info.frame.shadow }); renderProps(); });
+  el.querySelectorAll('[data-axis]').forEach((b) => { b.onclick = () => { Editor.setStyle('cutout', 'axis', b.dataset.axis); renderProps(); }; });
+  el.querySelectorAll('[data-seam]').forEach((b) => { b.onclick = () => { Editor.setStyle('cutout', 'seam', b.dataset.seam); renderProps(); }; });
+  const tl = $('#pTol');
+  if (tl) tl.oninput = () => { tl.nextElementSibling.textContent = tl.value; Editor.setStyle('bg', 'tol', Number(tl.value)); };
   on('#pRedact', smartRedact);
   on('#pRedact2', smartRedact);
+}
+
+/* ---------- simplify ---------- */
+let simplifying = false;
+async function simplifyImage() {
+  if (!current || current.type !== 'image' || simplifying) return;
+  simplifying = true;
+  const it = current;
+  renderProps();
+  try {
+    const src = Editor.textSource();
+    const res = await snag.invoke('redact:text', src.url);
+    if (current !== it) return;
+    if (res.error) { toast(`Sadeleştirilemedi: ${res.error}`, 5000); return; }
+    const n = Editor.simplify(res.lines || []);
+    toast(n ? `${n} öğe sadeleştirildi. Ctrl+Z geri alır` : 'Sadeleştirilecek yazı ya da resim bulunamadı', 3500);
+    if (!res.ocr) toast('Windows metin tanıma dili bulunamadı; yalnızca resimler sadeleştirildi', 5000);
+  } catch (err) { toast(`Sadeleştirilemedi: ${err.message || err}`, 5000); } finally {
+    simplifying = false;
+    renderProps();
+  }
 }
 
 /* ---------- step guide ---------- */
@@ -571,6 +674,7 @@ async function openSettings() {
   $('#setClip').checked = settings.copyToClipboard;
   $('#setMic').checked = settings.mic;
   $('#setLogin').checked = settings.openAtLogin;
+  $('#setCursor').checked = settings.cursor;
   $('#setFps').value = String(settings.fps);
   $('#setDir').textContent = captureDir;
   $('#setKeys').innerHTML = shortcuts.map((s) =>
@@ -588,6 +692,7 @@ function bindSettings() {
   $('#setClip').onchange = (e) => set({ copyToClipboard: e.target.checked });
   $('#setMic').onchange = (e) => set({ mic: e.target.checked });
   $('#setLogin').onchange = (e) => set({ openAtLogin: e.target.checked });
+  $('#setCursor').onchange = (e) => set({ cursor: e.target.checked });
   for (const el of [$('#setDelay'), $('#delaySec')]) el.onchange = () => set({ delay: Number(el.value) });
   $('#delaySec').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
   $('#delayToggle').onclick = () => set({ delayOn: !$('#delayBox').classList.contains('on') });
@@ -640,14 +745,19 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- events from main ---------- */
-snag.on('capture:new', async ({ file, copied }) => {
+snag.on('capture:new', async ({ file, copied, render }) => {
   await refreshLib();
   const it = lib.find((x) => x.path === file);
   current = null;
   await openItem(it);
   if (it && it.type === 'image') {
     setTool('arrow');
-    toast(copied ? 'Yakalandı ve panoya kopyalandı' : 'Yakalandı');
+    if (render && Editor.path === file) {
+      // the captured cursor is an object of its own: write the picture with it
+      await Editor.saveNow();
+      if (copied) snag.send('clip:image', Editor.exportDataURL());
+      toast(`${copied ? 'Yakalandı ve panoya kopyalandı' : 'Yakalandı'}. İmleci taşımak için Seç (V), kaldırmak için Del`, 4500);
+    } else toast(copied ? 'Yakalandı ve panoya kopyalandı' : 'Yakalandı');
   } else if (it && it.type === 'guide') toast(`Kılavuz oluşturuldu: ${it.count} adım`, 3500);
   else if (it) toast('Video kaydedildi');
 });

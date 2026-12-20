@@ -20,7 +20,7 @@ const TRAY_ICON = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png
 const CAPTURE_DIR = orOld(app.getPath('pictures'), 'Kadraj', 'Snagthat');
 const META_DIR = path.join(CAPTURE_DIR, '.snagthat');
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
-const DEFAULTS = { copyToClipboard: true, delay: 3, delayOn: false, mic: false, fps: 30, openAtLogin: false };
+const DEFAULTS = { copyToClipboard: true, delay: 3, delayOn: false, cursor: false, mic: false, fps: 30, openAtLogin: false };
 
 let settings = { ...DEFAULTS };
 let mainWin = null;
@@ -72,6 +72,7 @@ function changeSettings(patch) {
   if ('openAtLogin' in patch) {
     app.setLoginItemSettings({ openAtLogin: !!settings.openAtLogin, args: ['--hidden'] });
   }
+  if ('cursor' in patch && settings.cursor) ensureCursorHelper();
   if (tray) buildTrayMenu();
   if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('settings:changed', settings);
   return settings;
@@ -175,6 +176,7 @@ function buildTrayMenu() {
     { label: 'Tam ekran yakala\tCtrl+Shift+F', click: () => startCapture('fullscreen') },
     { label: 'Kaydırmalı yakala\tCtrl+Alt+S', click: () => startCapture('scroll') },
     { label: `Gecikmeli bölge yakala (${settings.delay} sn)`, click: () => startCapture('image', { delay: settings.delay }) },
+    { label: 'Fare imlecini de yakala', type: 'checkbox', checked: settings.cursor, click: (i) => changeSettings({ cursor: i.checked }) },
     { label: 'Her görüntü yakalamada gecikme', type: 'checkbox', checked: settings.delayOn, click: (i) => changeSettings({ delayOn: i.checked }) },
     { label: 'Video kaydı\tCtrl+Shift+R', click: () => startCapture('video') },
     { label: 'Adım adım kılavuz kaydı\tCtrl+Shift+G', click: toggleStepCapture },
@@ -237,15 +239,16 @@ async function startCapture(mode, opts = {}) {
       if (wasVisible) showMain();
       return;
     }
-    const shots = await grabScreens();
+    const point = screen.getCursorScreenPoint();
+    const [shots, cursor] = await Promise.all([grabScreens(), settings.cursor && mode !== 'video' && mode !== 'scroll' ? readCursor() : null]);
     if (mode === 'fullscreen') {
-      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const d = screen.getDisplayNearestPoint(point);
       const shot = shots.find((s) => s.display.id === d.id) || shots[0];
       busy = false;
-      finishImage(shot.image);
+      finishImage(shot.image, cursorObject(shot, cursor, point, { x: 0, y: 0, width: shot.display.bounds.width, height: shot.display.bounds.height }));
       return;
     }
-    pending = { mode, shots, wasVisible };
+    pending = { mode, shots, wasVisible, cursor, point };
     const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     // create the overlay of the display under the cursor last so it ends up focused
     const isCur = (s) => (s.display.id === cursorDisplay.id ? 1 : 0);
@@ -281,13 +284,72 @@ function shotFor(sender) {
   return pending && pending.shots.find((s) => s.win && !s.win.isDestroyed() && s.win.webContents.id === sender.id);
 }
 
-function finishImage(img) {
+// cursor: an editable object for the editor; the picture itself never contains the cursor
+function finishImage(img, cursor) {
   ensureDirs();
   const file = newCapturePath('png');
-  fs.writeFileSync(file, img.toPNG());
+  const png = img.toPNG();
+  fs.writeFileSync(file, png);
+  if (cursor) {
+    const m = metaPaths(file), sz = img.getSize();
+    fs.writeFileSync(m.orig, png);
+    fs.writeFileSync(m.json, JSON.stringify({ objects: [cursor], crop: { x: 0, y: 0, w: sz.width, h: sz.height } }));
+  }
   if (settings.copyToClipboard) clipboard.writeImage(img);
   showMain();
-  mainWin.webContents.send('capture:new', { file, copied: settings.copyToClipboard });
+  // with a cursor the editor writes the finished picture (file and clipboard) as soon as it has opened it
+  mainWin.webContents.send('capture:new', { file, copied: settings.copyToClipboard, render: !!cursor });
+}
+
+/* ---------------- mouse cursor (native/cursor.ps1) ---------------- */
+let cursorProc = null;
+function ensureCursorHelper() {
+  if (cursorProc && cursorProc.exitCode === null) return cursorProc;
+  const { spawn } = require('child_process');
+  const p = spawn('powershell.exe', psArgs('cursor.ps1'), { windowsHide: true });
+  cursorProc = p;
+  p.ready = false; p.waiting = []; p.buf = '';
+  p.stdout.setEncoding('utf8');
+  p.stdout.on('data', (d) => {
+    p.buf += d;
+    let i;
+    while ((i = p.buf.indexOf('\n')) >= 0) {
+      const l = p.buf.slice(0, i).trim();
+      p.buf = p.buf.slice(i + 1);
+      if (l === 'ready') { p.ready = true; continue; }
+      let r = null;
+      try { r = JSON.parse(l); } catch { /* ignore */ }
+      const w = p.waiting.shift();
+      if (w) w(r);
+    }
+  });
+  p.on('error', () => {});
+  p.on('exit', () => { for (const w of p.waiting.splice(0)) w(null); });
+  return p;
+}
+// resolves to { hx, hy, w, h, png } or null (helper not ready, cursor hidden)
+function readCursor() {
+  const p = ensureCursorHelper();
+  if (!p.ready) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let done = false;
+    const end = (r) => { if (!done) { done = true; resolve(r && r.shown ? r : null); } };
+    p.waiting.push(end);
+    setTimeout(() => { if (!done) { p.waiting = p.waiting.filter((w) => w !== end); end(null); } }, 500);
+    try { p.stdin.write('k\n'); } catch { end(null); }
+  });
+}
+// cursor at screen point `pt` (DIP) as an editor object for the part `r` (DIP, relative to the display) of a shot
+function cursorObject(shot, cur, pt, r) {
+  if (!cur) return null;
+  const b = shot.display.bounds, sz = shot.image.getSize();
+  const kx = sz.width / b.width, ky = sz.height / b.height;
+  const x = (pt.x - b.x - r.x) * kx, y = (pt.y - b.y - r.y) * ky;
+  if (x < 0 || y < 0 || x >= r.width * kx || y >= r.height * ky) return null;
+  return {
+    type: 'cursor', x: Math.round(x), y: Math.round(y), hx: cur.hx, hy: cur.hy, w: cur.w, h: cur.h,
+    scale: Math.round((kx / shot.display.scaleFactor) * 100) / 100, src: `data:image/png;base64,${cur.png}`,
+  };
 }
 
 // resolves to false when the user cancels with Esc
@@ -944,7 +1006,7 @@ function setupIpc() {
       x: Math.round(r.x * kx), y: Math.round(r.y * ky),
       width: Math.max(1, Math.round(r.width * kx)), height: Math.max(1, Math.round(r.height * ky)),
     });
-    finishImage(crop);
+    finishImage(crop, cursorObject(shot, p.cursor, p.point, r));
   });
 
   // app-triggered captures
@@ -1107,7 +1169,7 @@ function setupIpc() {
     const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
     return { dataUrl: `data:${mime};base64,${fs.readFileSync(base).toString('base64')}`, state };
   });
-  ipcMain.handle('doc:save', (e, { path: p, dataURL, state }) => {
+  ipcMain.handle('doc:save', (e, { path: p, dataURL, state, base }) => {
     if (!inCaptureDir(p) || !fs.existsSync(p)) return false;
     ensureDirs();
     const m = metaPaths(p);
@@ -1116,6 +1178,8 @@ function setupIpc() {
       if (ext === '.png') fs.copyFileSync(p, m.orig);
       else fs.writeFileSync(m.orig, nativeImage.createFromPath(p).toPNG());
     }
+    // rotating, resizing, cutting out or removing the background makes a new original
+    if (typeof base === 'string' && base.startsWith('data:image/png;base64,')) fs.writeFileSync(m.orig, Buffer.from(base.split(',')[1], 'base64'));
     const buf = Buffer.from(dataURL.split(',')[1], 'base64');
     const ext = path.extname(p).toLowerCase();
     fs.writeFileSync(p, ext === '.png' ? buf : nativeImage.createFromBuffer(buf).toJPEG(92));
@@ -1192,6 +1256,7 @@ app.whenReady().then(() => {
   createTray();
   registerShortcuts();
   setupUpdater();
+  if (settings.cursor) ensureCursorHelper();
   if (process.env.SNAG_SELFTEST) {
     const tests = { scroll: runScrollTest, features: runFeatureTest };
     (tests[process.env.SNAG_SELFTEST_MODE] || runSelfTest)(process.env.SNAG_SELFTEST).catch((e) => {
@@ -1450,6 +1515,7 @@ app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (inputProc && inputProc.exitCode === null) inputProc.kill();
+  if (cursorProc && cursorProc.exitCode === null) cursorProc.kill();
   if (stepRec) { try { stepRec.proc.kill(); } catch { /* ignore */ } removeStepTmp(stepRec.tmp); }
 });
 app.on('window-all-closed', (e) => e.preventDefault());

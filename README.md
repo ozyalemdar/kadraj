@@ -27,6 +27,22 @@ Yakalamalar `Resimler\Kadraj` klasörüne kaydedilir ve panoya kopyalanır. Uygu
 Üst çubuktaki **Gecikme** anahtarı açıkken bölge, tam ekran, kaydırmalı ve pencere yakalamaları geri sayımdan sonra başlar; bu sürede menü
 açmak gibi hazırlıkları yapabilirsiniz. Süre 1–60 saniye arasında seçilir, geri sayım `Esc` ile iptal edilir. Kısayollar için de geçerlidir.
 
+## Görüntüyü düzenleme
+
+- **Kesip çıkar** (`X`): yatay ya da dikey bir şeridi sürükleyin; o şerit çıkarılır, kalan parçalar düz, yırtık, dalgalı ya da testere
+  dişli bir birleşme yeriyle birleştirilir.
+- **Döndür, çevir, boyutlandır**: Görüntü panelinden. Açıklamalar görüntüyle birlikte döner ve büyür.
+- **Kenarlık ve kenar**: kenarlık kalınlığı ve rengi, yırtık/dalga/testere kenar efekti (seçilen kenarlarda) ve gölge.
+- **Arka plan silgisi** (`G`): tıkladığınız renk ve ona bağlı benzer renkler saydam olur; **Arka planı otomatik kaldır** kenarlardaki rengi siler.
+- **Sadeleştir**: yazıları gri çubuklara, resimleri düz renk bloklarına çevirir; anlatım görselleri için. Her öğe taşınabilir ya da silinebilir.
+- **Bulanıklaştır**: yumuşak bulanıklık ya da pikselleştirme. Hassas yazılar için pikselleştirme daha güvenlidir.
+
+## Fare imleci
+
+Ayarlar'da **Fare imlecini de yakala** açıksa bölge ve tam ekran yakalamalarında imleç, görüntüye ayrı bir nesne olarak eklenir.
+**Seç** aracıyla (`V`) taşıyabilir, köşelerinden büyütüp küçültebilir ya da `Del` ile kaldırabilirsiniz. Görüntü panelindeki
+**İmleç ekle** düğmesi herhangi bir görüntüye taşınabilir bir imleç ekler.
+
 ## Adım adım kılavuz
 
 **Adımlar** düğmesine basın, çubuk hazır olunca işlemi normal şekilde yapın. Her tıklamada ekran görüntüsü alınır ve adım metni yazılır.

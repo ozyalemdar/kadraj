@@ -162,6 +162,12 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
 .toggle.on .switch { background: var(--accent); }
 .toggle.on .switch::after { transform: translateX(14px); }
 .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg .sbtn { height: 28px; padding: 0 9px; font-size: 12px; }
+.sbtn.on { border-color: var(--accent); background: rgba(255, 90, 54, .16); color: #fff; }
+.swatches.small { grid-template-columns: repeat(8, 1fr); }
+.resize-row { display: flex; align-items: center; gap: 5px; margin-top: 8px; color: var(--muted); }
+.resize-row input { width: 62px; height: 30px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font: inherit; color-scheme: dark; }
 .sbtn { height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .sbtn:hover { border-color: #3d4152; }
 .sbtn.danger:hover { border-color: #ff3b30; color: #ff6b61; }
