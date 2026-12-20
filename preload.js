@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const ALLOWED = /^(overlay|app|capture|rec|lib|doc|file|clip|drag|settings|scroll):/;
+const ALLOWED = /^(overlay|app|capture|rec|lib|doc|file|clip|drag|settings|scroll|redact|steps|guide):/;
 const check = (ch) => { if (!ALLOWED.test(ch)) throw new Error(`Channel not allowed: ${ch}`); };
 
 contextBridge.exposeInMainWorld('snag', {

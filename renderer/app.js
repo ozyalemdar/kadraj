@@ -30,6 +30,11 @@ const ICONS = {
   highlight: '<path d="M15 4l5 5-8.5 8.5H7v-4.5z"/><path d="M4 21h16"/>',
   pen: '<path d="M4 19c3-1 4.5-5 7-8s5.5-5 9-6"/><circle cx="4" cy="19" r="1"/>',
   blur: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/>',
+  shield: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  steps: '<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/><path d="M11 7.5h3a2 2 0 012 2V13"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
@@ -47,12 +52,12 @@ let current = null; // library item currently open
 
 /* ---------- toast ---------- */
 let toastT;
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), 2200);
+  toastT = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 /* ---------- top bar ---------- */
@@ -63,6 +68,7 @@ function buildTopbar() {
     ['scroll', 'scroll', 'Kaydırmalı', 'Uzun sayfayı kaydırarak tek görüntüde yakala (Ctrl+Alt+S)'],
     ['window', 'window', 'Pencere', 'Bir pencereyi yakala'],
     ['delay', 'delay', 'Gecikmeli', 'Gecikmeli bölge yakalama (menüleri açmak için)'],
+    ['steps', 'steps', 'Adımlar', 'Adım adım kılavuz: tıkladığınız her adımı otomatik kaydeder (Ctrl+Shift+G)'],
     ['video', 'video', 'Video', 'Ekran videosu kaydet (Ctrl+Shift+R)', 'rec'],
   ];
   $('#capGroup').innerHTML = caps.map(([id, icon, label, title, cls]) =>
@@ -86,8 +92,8 @@ function buildTopbar() {
     if (mode === 'window') openWindowPicker();
     else snag.send('app:capture', mode);
   });
-  $('#aUndo').onclick = () => Editor.undo();
-  $('#aRedo').onclick = () => Editor.redo();
+  $('#aUndo').onclick = undoAny;
+  $('#aRedo').onclick = redoAny;
   $('#aCopy').onclick = copyCurrent;
   $('#aSaveAs').onclick = exportCurrent;
   $('#aReveal').onclick = () => snag.send('lib:reveal', current && current.path);
@@ -96,23 +102,30 @@ function buildTopbar() {
   $('#openFolder').onclick = () => snag.send('lib:reveal');
 }
 
+const isGuide = () => current && current.type === 'guide';
+function undoAny() { if (isGuide()) Guide.undo(); else Editor.undo(); }
+function redoAny() { if (isGuide()) Guide.redo(); else Editor.redo(); }
 function updateActions() {
   const img = current && current.type === 'image';
-  $('#aUndo').disabled = !img || !Editor.canUndo();
-  $('#aRedo').disabled = !img || !Editor.canRedo();
-  $('#aCopy').disabled = !img;
+  const guide = isGuide();
+  $('#aUndo').disabled = guide ? !Guide.canUndo() : !img || !Editor.canUndo();
+  $('#aRedo').disabled = guide ? !Guide.canRedo() : !img || !Editor.canRedo();
+  $('#aCopy').disabled = !img && !guide;
+  $('#aCopy').title = guide ? 'Adımları metin olarak kopyala (Ctrl+C)' : 'Panoya kopyala (Ctrl+C)';
   $('#aSaveAs').disabled = !current;
   $('#aReveal').disabled = false;
   document.querySelectorAll('.tool').forEach((t) => { t.disabled = !img; });
 }
 
 async function copyCurrent() {
+  if (isGuide()) { snag.send('clip:text', Guide.plainText()); toast('Adımlar metin olarak kopyalandı'); return; }
   if (!current || current.type !== 'image') return;
   snag.send('clip:image', Editor.exportDataURL());
   toast('Panoya kopyalandı');
 }
 async function exportCurrent() {
   if (!current) return;
+  if (isGuide()) { openExportPicker(); return; }
   let out;
   if (current.type === 'image') {
     await Editor.flushSave();
@@ -148,6 +161,7 @@ function renderProps() {
       <p>Yakalamalar otomatik kaydedilir ve panoya kopyalanır. Küçük resimleri doğrudan e-posta, Teams ya da Word'e sürükleyebilirsiniz.</p></div></div>`;
     return;
   }
+  if (current.type === 'guide') { renderGuideProps(el); return; }
   if (current.type === 'video') {
     el.innerHTML = `<div><div class="title">Video</div></div>
       <div><h3>Dosya</h3><div class="hint">${current.name}<br>${(current.size / 1048576).toFixed(1)} MB</div></div>
@@ -189,6 +203,11 @@ function renderProps() {
     html += `<div><h3>Seçim</h3><div class="hint">Bir nesneye tıklayarak seçin, sürükleyerek taşıyın, köşelerden boyutlandırın.
       Metni düzenlemek için çift tıklayın. <kbd>Del</kbd> siler, ok tuşları kaydırır.</div></div>`;
   }
+  if (info.kind === 'blur' && !info.selected) {
+    html += `<div><h3>Akıllı karartma</h3><div class="hint">E-posta, telefon, kart numarası, IBAN, T.C. kimlik no, IP adresi ve yüzleri
+      bulup otomatik karartır. Görüntü bilgisayarınızda taranır, hiçbir yere gönderilmez.</div>
+      <div class="btn-row" style="margin-top:8px"><button class="sbtn primary" id="pRedact">${svg('shield')}Hassas bilgileri karart</button></div></div>`;
+  }
   if (info.kind === 'step' && !info.selected) {
     html += '<div class="hint">Her tıklama bir sonraki numarayı ekler.</div>';
   }
@@ -204,7 +223,8 @@ function renderProps() {
   }
   if (info.size) {
     html += `<div style="margin-top:auto"><h3>Görüntü</h3><div class="hint">${info.size.w} × ${info.size.h} px</div>
-      <div class="btn-row" style="margin-top:8px"><button class="sbtn danger" id="pClear">Tüm açıklamaları temizle</button></div></div>`;
+      <div class="btn-row" style="margin-top:8px">${info.kind !== 'blur' ? `<button class="sbtn" id="pRedact2" title="Hassas bilgileri bul ve karart">${svg('shield')}Akıllı karartma</button>` : ''}
+      <button class="sbtn danger" id="pClear">Tüm açıklamaları temizle</button></div></div>`;
   }
   el.innerHTML = html;
 
@@ -228,6 +248,107 @@ function renderProps() {
   on('#pBack', () => Editor.order(-1));
   on('#pDel', () => Editor.deleteSel());
   on('#pClear', () => Editor.clearAll());
+  on('#pRedact', smartRedact);
+  on('#pRedact2', smartRedact);
+}
+
+/* ---------- step guide ---------- */
+window.svgIcon = svg;
+const EXPORTS = [
+  ['docx', 'Word', 'Düzenlenebilir .docx belgesi'],
+  ['pdf', 'PDF', 'Yazdırmaya ve paylaşmaya hazır'],
+  ['html', 'Web sayfası', 'Görseller içinde, tek .html dosyası'],
+  ['md', 'Markdown', '.md dosyası + görsel klasörü'],
+];
+function renderGuideProps(el) {
+  const d = Guide.data;
+  if (!d) { el.innerHTML = '<div class="hint">Yükleniyor…</div>'; return; }
+  const blurred = d.steps.reduce((n, s) => n + ((s.blur && s.blur.length) || 0), 0);
+  el.innerHTML = `<div><div class="title">${svg('steps')}Adım kılavuzu</div></div>
+    <div class="stat"><span>${d.steps.length} adım</span><span>${blurred ? `${blurred} alan karartıldı` : ''}</span></div>
+    <div><h3>Dışa aktar</h3><div class="btn-row">
+      ${EXPORTS.map(([f, label]) => `<button class="sbtn${f === 'docx' ? ' primary' : ''}" data-export="${f}">${svg('doc')}${label}</button>`).join('')}
+      <button class="sbtn" id="gCopy" title="Adımları numaralı metin olarak kopyala">${svg('copy')}Metni kopyala</button></div></div>
+    <div><h3>Görünüm</h3>
+      <div class="toggle ${d.showMarkers ? 'on' : ''}" id="gMarkers"><span>Tıklama işaretlerini göster</span><span class="switch"></span></div>
+      <div class="btn-row" style="margin-top:6px">
+        <button class="sbtn" id="gWin" title="Her adımda yalnızca tıklanan pencereyi göster">${svg('window')}Pencere</button>
+        <button class="sbtn" id="gFull" title="Her adımda tüm ekranı göster">${svg('fullscreen')}Tam ekran</button></div></div>
+    <div><h3>Akıllı karartma</h3><div class="hint">Tüm adım görüntülerinde e-posta, telefon, kart numarası, IBAN, T.C. kimlik no, IP adresi ve yüzleri bulup karartır.</div>
+      <div class="btn-row" style="margin-top:8px"><button class="sbtn" id="gRedact">${svg('shield')}Tüm adımlarda karart</button>
+      ${blurred ? `<button class="sbtn" id="gUnredact">Karartmaları kaldır</button>` : ''}</div></div>
+    <div class="hint" style="margin-top:auto">Adım metnine tıklayarak düzenleyin. Bir adımın üzerine gelince taşıma, görünüm ve silme düğmeleri çıkar.
+      Yeni kılavuz için <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>.</div>`;
+  el.querySelectorAll('[data-export]').forEach((b) => { b.onclick = () => exportGuide(b.dataset.export); });
+  $('#gCopy').onclick = copyCurrent;
+  $('#gMarkers').onclick = () => Guide.setMarkers(!d.showMarkers);
+  $('#gWin').onclick = () => Guide.setAllViews('window');
+  $('#gFull').onclick = () => Guide.setAllViews('full');
+  $('#gRedact').onclick = redactGuide;
+  const un = $('#gUnredact');
+  if (un) un.onclick = () => { if (Guide.clearRedactions()) toast('Karartmalar kaldırıldı'); };
+}
+async function exportGuide(format) {
+  $('#exportPicker').classList.add('hidden');
+  if (Guide.busy) return;
+  toast('Dışa aktarılıyor…', 60000);
+  const res = await Guide.exportAs(format);
+  if (!res || (!res.file && !res.error)) { toast('İptal edildi'); return; }
+  if (res.error) { toast(`Dışa aktarılamadı: ${res.error}`, 5000); return; }
+  toast(`Kaydedildi: ${res.file}`, 4000);
+  snag.send('guide:open', res.file);
+}
+function openExportPicker() {
+  $('#exportGrid').innerHTML = EXPORTS.map(([f, label, desc]) => `<button data-fmt="${f}"><b>${label}</b><span>${desc}</span></button>`).join('');
+  $('#exportGrid').querySelectorAll('[data-fmt]').forEach((b) => { b.onclick = () => exportGuide(b.dataset.fmt); });
+  $('#exportPicker').classList.remove('hidden');
+}
+async function redactGuide() {
+  const b = $('#gRedact');
+  if (b) b.disabled = true;
+  const res = await Guide.redactAll((i, n) => {
+    toast(`Hassas bilgiler aranıyor… ${i}/${n}`, 60000);
+    const bb = $('#gRedact');
+    if (bb) { bb.disabled = true; bb.lastChild.textContent = `Taranıyor ${i}/${n}`; }
+  });
+  renderProps();
+  if (!res) return;
+  if (res.error) { toast(`Taranamadı: ${res.error}`, 5000); return; }
+  if (!res.total) { toast('Yeni hassas bilgi bulunamadı', 3500); return; }
+  const names = { email: 'e-posta', phone: 'telefon', card: 'kart numarası', iban: 'IBAN', tckn: 'T.C. kimlik no', ip: 'IP adresi', face: 'yüz' };
+  toast(`${res.total} alan karartıldı: ${Object.entries(res.counts).map(([c, n]) => `${n} ${names[c] || c}`).join(', ')}`, 6000);
+}
+Guide.on('change', () => { if (isGuide()) { updateActions(); renderProps(); } });
+Guide.on('saved', (dir, data) => {
+  const it = lib.find((x) => x.path === dir);
+  if (!it) return;
+  it.name = data.title; it.count = data.steps.length;
+  const idx = lib.indexOf(it);
+  const badge = $('#thumbs').children[idx] && $('#thumbs').children[idx].querySelector('.badge');
+  if (badge) badge.lastChild.textContent = `KILAVUZ · ${it.count} ADIM`;
+});
+
+let redacting = false;
+async function smartRedact() {
+  if (!current || current.type !== 'image' || redacting) return;
+  redacting = true;
+  const it = current;
+  document.querySelectorAll('#pRedact, #pRedact2').forEach((b) => { b.disabled = true; b.lastChild.textContent = 'Taranıyor…'; });
+  toast('Hassas bilgiler aranıyor…', 60000);
+  try {
+    await Editor.flushSave();
+    const res = await snag.invoke('redact:scan', { path: it.path });
+    if (current !== it) return;
+    if (res.error) { toast(`Taranamadı: ${res.error}`, 5000); return; }
+    const n = Editor.addRedactions(res.items.map((x) => x.rect));
+    if (!res.ocr) toast('Windows metin tanıma dili bulunamadı; yalnızca yüzler arandı', 5000);
+    else if (!res.items.length) toast('Hassas bilgi bulunamadı', 3500);
+    else if (!n) toast('Bulunan alanlar zaten karartılmış', 3500);
+    else toast(`${n} alan karartıldı: ${res.summary}. Geri almak için Ctrl+Z`, 6000);
+  } finally {
+    redacting = false;
+    renderProps();
+  }
 }
 
 /* ---------- library ---------- */
@@ -245,12 +366,14 @@ function renderThumbs() {
     d.className = `thumb${current && current.path === it.path ? ' active' : ''}`;
     d.draggable = true;
     d.title = `${it.name}\nSürükleyip başka bir uygulamaya bırakabilirsiniz`;
-    d.innerHTML = (it.type === 'video'
+    d.innerHTML = (it.type === 'guide'
+      ? `<img src="${it.url}" class="tall" loading="lazy" alt=""><span class="badge guide"><i></i>KILAVUZ · ${it.count} ADIM</span>`
+      : it.type === 'video'
       ? `<video src="${it.url}#t=0.2" preload="metadata" muted></video><span class="badge"><i></i>VİDEO</span>`
       : `<img src="${it.url}" loading="lazy" alt="">`)
       + `<button class="del" title="Geri dönüşüm kutusuna taşı">${svg('trash')}</button>`;
     const im = d.querySelector('img');
-    if (im) {
+    if (im && it.type !== 'guide') {
       im.onload = () => {
         if (im.naturalHeight / im.naturalWidth > 2.5) {
           im.classList.add('tall');
@@ -260,32 +383,48 @@ function renderThumbs() {
     }
     d.onclick = () => openItem(it);
     d.querySelector('.del').onclick = (ev) => { ev.stopPropagation(); removeItem(it); };
-    d.ondragstart = (ev) => { ev.preventDefault(); snag.send('drag:start', it.path); };
+    d.ondragstart = (ev) => { ev.preventDefault(); if (it.type !== 'guide') snag.send('drag:start', it.path); };
     box.appendChild(d);
   }
 }
 async function removeItem(it) {
-  if (!confirm(`"${it.name}" Geri Dönüşüm Kutusu'na taşınsın mı?`)) return;
+  const q = it.type === 'guide'
+    ? `"${it.name}" kılavuzu ve adım görüntüleri Geri Dönüşüm Kutusu'na taşınsın mı?`
+    : `"${it.name}" Geri Dönüşüm Kutusu'na taşınsın mı?`;
+  if (!confirm(q)) return;
   if (current && current.path === it.path) await closeCurrent();
-  await snag.invoke('lib:delete', it.path);
+  try { await snag.invoke('lib:delete', it.path); } catch {
+    await refreshLib();
+    toast('Silinemedi: dosya kullanımda ya da antivirüs engelliyor', 5000);
+    return;
+  }
   await refreshLib();
   toast('Geri Dönüşüm Kutusu\'na taşındı');
 }
 async function closeCurrent() {
   await Editor.close();
+  await Guide.close();
   const v = $('#video');
   v.pause(); v.removeAttribute('src'); v.load();
   current = null;
-  appEl.classList.remove('has-image', 'has-video');
+  appEl.classList.remove('has-image', 'has-video', 'has-guide');
   renderProps(); updateActions(); renderThumbs();
 }
 async function openItem(it) {
   if (!it) return;
   if (current && current.path === it.path) return;
   await Editor.flushSave();
+  await Guide.flush();
   current = it;
   const v = $('#video');
-  if (it.type === 'image') {
+  if (it.type !== 'guide') { await Guide.close(); appEl.classList.remove('has-guide'); }
+  if (it.type === 'guide') {
+    v.pause(); v.removeAttribute('src');
+    await Editor.close();
+    appEl.classList.remove('has-image', 'has-video');
+    appEl.classList.add('has-guide');
+    try { await Guide.open(it); } catch (err) { toast(`Açılamadı: ${err.message || err}`); }
+  } else if (it.type === 'image') {
     v.pause(); v.removeAttribute('src');
     appEl.classList.remove('has-video');
     appEl.classList.add('has-image');
@@ -404,20 +543,20 @@ function bindZoom() {
 const TOOL_KEYS = Object.fromEntries(TOOLS.filter(Boolean).map(([id, , key]) => [key.toLowerCase(), id]));
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea, select')) return;
-  if (!$('#winPicker').classList.contains('hidden') || !$('#settings').classList.contains('hidden')) {
+  if ([...document.querySelectorAll('.modal')].some((m) => !m.classList.contains('hidden'))) {
     if (e.key === 'Escape') document.querySelectorAll('.modal').forEach((m) => m.classList.add('hidden'));
     return;
   }
   const ctrl = e.ctrlKey || e.metaKey;
   const img = current && current.type === 'image';
-  if (ctrl && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); Editor.undo(); return; }
-  if (ctrl && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); Editor.redo(); return; }
+  if (ctrl && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undoAny(); return; }
+  if (ctrl && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redoAny(); return; }
   if (ctrl && e.key.toLowerCase() === 'c') { e.preventDefault(); copyCurrent(); return; }
   if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (e.shiftKey) exportCurrent(); else Editor.flushSave().then(() => toast('Kaydedildi')); return; }
   if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); Editor.duplicateSel(); return; }
   if (ctrl && e.key === '0') { e.preventDefault(); Editor.fit(); return; }
   if (ctrl && e.key === '1') { e.preventDefault(); Editor.zoom(1, true); return; }
-  if (ctrl) return;
+  if (ctrl || isGuide()) return;
   if (e.key === 'Delete' || e.key === 'Backspace') { Editor.deleteSel(); return; }
   if (e.key === 'Escape') { Editor.deselect(); return; }
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -434,8 +573,10 @@ snag.on('capture:new', async ({ file, copied }) => {
   if (it && it.type === 'image') {
     setTool('arrow');
     toast(copied ? 'Yakalandı ve panoya kopyalandı' : 'Yakalandı');
-  } else if (it) toast('Video kaydedildi');
+  } else if (it && it.type === 'guide') toast(`Kılavuz oluşturuldu: ${it.count} adım`, 3500);
+  else if (it) toast('Video kaydedildi');
 });
+snag.on('app:toast', (msg) => toast(msg, 3500));
 
 Editor.on('sel', () => { renderProps(); updateActions(); });
 Editor.on('change', updateActions);

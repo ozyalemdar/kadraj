@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
@@ -26,6 +26,7 @@
             <p>Bir alan, pencere ya da tüm ekranı yakalayın; ok, metin, adım numarası ve bulanıklaştırma ile anlatın.</p>
             <div class="empty-actions">
               <button class="big primary" data-cap="image">Bölge yakala</button>
+              <button class="big" data-cap="steps">Adım adım kılavuz</button>
               <button class="big" data-cap="video">Video kaydı</button>
             </div>
             <div class="keys" id="keys"></div>
@@ -35,6 +36,7 @@
           <canvas id="cv"></canvas>
           <textarea id="textEdit" spellcheck="false"></textarea>
         </div>
+        <div class="guide-view" id="guideView"></div>
         <div class="video-view" id="videoView">
           <video id="video" controls></video>
           <div class="video-meta" id="videoMeta"></div>
@@ -93,8 +95,16 @@
   </div>
 </div>
 
+<div class="modal hidden" id="exportPicker">
+  <div class="dialog">
+    <div class="dialog-head"><h2>Kılavuzu dışa aktar</h2><button class="x" data-close>×</button></div>
+    <div class="export-grid" id="exportGrid"></div>
+  </div>
+</div>
+
 <div id="toast"></div>
 <script src="editor.js"></script>
+<script src="guide.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

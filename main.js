@@ -159,6 +159,7 @@ function buildTrayMenu() {
     { label: 'Kaydırmalı yakala\tCtrl+Alt+S', click: () => startCapture('scroll') },
     { label: 'Gecikmeli yakala', click: () => startCapture('image', { delay: settings.delay }) },
     { label: 'Video kaydı\tCtrl+Shift+R', click: () => startCapture('video') },
+    { label: 'Adım adım kılavuz kaydı\tCtrl+Shift+G', click: toggleStepCapture },
     { type: 'separator' },
     { label: 'Snagthat\'ı aç', click: showMain },
     { label: 'Yakalama klasörü', click: () => { ensureDirs(); shell.openPath(CAPTURE_DIR); } },
@@ -183,6 +184,7 @@ function registerShortcuts() {
     ['CommandOrControl+Shift+F', 'Tam ekran yakala', () => startCapture('fullscreen')],
     ['CommandOrControl+Alt+S', 'Kaydırmalı yakala', () => (sc ? finishScroll() : startCapture('scroll'))],
     ['CommandOrControl+Shift+R', 'Video kaydı başlat / durdur', () => (rec ? stopRecording() : startCapture('video'))],
+    ['CommandOrControl+Shift+G', 'Adım kaydı başlat / bitir', toggleStepCapture],
   ];
   shortcutStatus = map.map(([acc, label, fn]) => {
     let ok = false;
@@ -204,7 +206,7 @@ async function grabScreens() {
 }
 
 async function startCapture(mode, opts = {}) {
-  if (busy || rec || sc) return;
+  if (busy || rec || sc || stepRec) return;
   busy = true;
   const wasVisible = !!(mainWin && mainWin.isVisible() && !mainWin.isMinimized());
   try {
@@ -358,6 +360,14 @@ while ($true) {
   if ($p[0] -eq 'w') {
     [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
     [SnagInput]::mouse_event(0x0800, 0, 0, [int]$p[3], [UIntPtr]::Zero)
+  } elseif ($p[0] -eq 'c') {
+    # self-test only: click (L/R) at a screen point
+    [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
+    Start-Sleep -Milliseconds 60
+    if ($p[3] -eq 'R') { $d = 0x0008; $u = 0x0010 } else { $d = 0x0002; $u = 0x0004 }
+    [SnagInput]::mouse_event($d, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 40
+    [SnagInput]::mouse_event($u, 0, 0, 0, [UIntPtr]::Zero)
   }
 }`;
   const { spawn } = require('child_process');
@@ -483,6 +493,312 @@ function endRecording() {
   tray.setToolTip('Snagthat');
 }
 
+/* ---------------- Windows helper scripts (native/*.ps1) ---------------- */
+// Scripts are passed with -EncodedCommand so they also run from inside app.asar.
+function psArgs(name) {
+  const src = fs.readFileSync(path.join(ROOT, 'native', name), 'utf8').replace(/^﻿/, '');
+  return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(src, 'utf16le').toString('base64')];
+}
+function runPs(name, env, timeoutMs = 120000) {
+  const { spawn } = require('child_process');
+  return new Promise((resolve, reject) => {
+    const p = spawn('powershell.exe', psArgs(name), { windowsHide: true, env: { ...process.env, ...env } });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    const t = setTimeout(() => { p.kill(); reject(new Error('zaman aşımı')); }, timeoutMs);
+    p.on('error', (e) => { clearTimeout(t); reject(e); });
+    p.on('exit', () => {
+      clearTimeout(t);
+      const last = out.trim().split(/\r?\n/).pop();
+      try { resolve(JSON.parse(last)); } catch { reject(new Error((err || out).trim().slice(0, 300) || 'yardımcı betik yanıt vermedi')); }
+    });
+  });
+}
+
+/* ---------------- smart redact ---------------- */
+async function scanSensitive(file) {
+  const { findSensitive, summarize } = require('./sensitive');
+  const ocr = await runPs('redact.ps1', { SNAG_IN: file });
+  const items = findSensitive(ocr);
+  return { items, summary: summarize(items), ocr: ocr.ocr, faceOk: ocr.faceOk, lang: ocr.lang, errors: ocr.errors || [] };
+}
+
+/* ---------------- step capture ---------------- */
+const GUIDE_DIR = path.join(CAPTURE_DIR, 'Kılavuzlar');
+const exportedFiles = new Set();
+let stepRec = null;
+
+const CTYPE_WORDS = {
+  Button: 'düğmesine', SplitButton: 'düğmesine', MenuItem: 'menü öğesine', TabItem: 'sekmesine',
+  Hyperlink: 'bağlantısına', Edit: 'alanına', ComboBox: 'açılır listesine', CheckBox: 'onay kutusuna',
+  RadioButton: 'seçeneğine', ListItem: 'öğesine', TreeItem: 'öğesine', DataItem: 'öğesine',
+  MenuBar: 'menüsüne', Menu: 'menüsüne', ToolBar: 'araç çubuğuna', Slider: 'kaydırıcısına', Spinner: 'alanına',
+};
+function appLabel(ev) {
+  const app = (ev.app || '').trim();
+  const title = (ev.title || '').trim();
+  if (app && app.length <= 40) return app;
+  if (title) return title.split(/\s[-–—|]\s/).pop().trim().slice(0, 50);
+  return '';
+}
+function stepText(ev, dbl) {
+  const verb = ev.btn === 'R' ? 'sağ tıklayın' : dbl ? 'çift tıklayın' : 'tıklayın';
+  const ct = String(ev.ctype || '').replace('ControlType.', '');
+  let name = String(ev.name || '').replace(/\s+/g, ' ').trim();
+  if (name === (ev.title || '').trim() || /^(Chrome Legacy Window|Desktop)$/i.test(name)) name = '';
+  if (name && name.length <= 60 && ct !== 'Document' && ct !== 'Pane' && ct !== 'Window') {
+    const w = CTYPE_WORDS[ct] || (ct === 'Text' ? 'yazısına' : 'öğesine');
+    return `"${name}" ${w} ${verb}.`;
+  }
+  const app = appLabel(ev);
+  return app ? `${app} penceresinde ${verb}.` : `Ekranda ${verb}.`;
+}
+function newGuideFolder() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const base = `Kılavuz_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  let dir = path.join(GUIDE_DIR, base);
+  let i = 2;
+  while (fs.existsSync(dir)) dir = path.join(GUIDE_DIR, `${base}_${i++}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+// The helper writes screenshots to a temp folder. Only the ones that end up in a guide are copied to Pictures, by the
+// app itself: ransomware protection (e.g. Avast) lets an unsigned app change only files it created there.
+const STEP_TMP = path.join(app.getPath('temp'), 'snagthat-steps');
+function removeStepTmp(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); return true; } catch (e) { console.error('step temp cleanup', e); return false; }
+}
+function stepStatus(msg) {
+  if (!stepRec || stepRec.barWin.isDestroyed()) return;
+  const last = stepRec.steps[stepRec.steps.length - 1];
+  stepRec.barWin.webContents.send('steps:status', {
+    count: stepRec.steps.length, paused: stepRec.paused, ready: !!stepRec.ready, last: last ? last.text : '', msg: msg || '',
+  });
+}
+async function startStepCapture() {
+  if (busy || rec || sc || stepRec) return;
+  const wasVisible = !!(mainWin && mainWin.isVisible() && !mainWin.isMinimized());
+  if (wasVisible) mainWin.hide();
+  ensureDirs();
+  fs.mkdirSync(STEP_TMP, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(STEP_TMP, 'rec-'));
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const barW = 470, barH = 60;
+  const barWin = new BrowserWindow({
+    x: Math.round(d.workArea.x + d.workArea.width / 2 - barW / 2), y: d.workArea.y + d.workArea.height - barH - 18,
+    width: barW, height: barH, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
+    resizable: false, hasShadow: false, show: false,
+    webPreferences: { preload: PRELOAD, backgroundThrottling: false },
+  });
+  barWin.setAlwaysOnTop(true, 'screen-saver');
+  barWin.setContentProtection(true);   // keeps the bar out of the step screenshots
+  barWin.loadFile(path.join(ROOT, 'renderer', 'steps.html'));
+  barWin.once('ready-to-show', () => { barWin.showInactive(); if (!stepRec || !stepRec.ready) stepStatus('Hazır olunca tıklamaya başlayın'); else stepStatus(); });
+
+  const { spawn } = require('child_process');
+  const proc = spawn('powershell.exe', psArgs('steps.ps1'), { windowsHide: true, env: { ...process.env, SNAG_STEPDIR: tmp } });
+  stepRec = { tmp, dir: null, barWin, proc, steps: [], paused: false, wasVisible, buf: '', started: Date.now() };
+  const s = stepRec;
+  proc.stdout.setEncoding('utf8');
+  proc.stdout.on('data', (chunk) => {
+    s.buf += chunk;
+    let i;
+    while ((i = s.buf.indexOf('\n')) >= 0) {
+      const lineStr = s.buf.slice(0, i).trim();
+      s.buf = s.buf.slice(i + 1);
+      if (!lineStr) continue;
+      let ev;
+      try { ev = JSON.parse(lineStr); } catch { continue; }
+      if (ev.ready) { s.ready = true; if (stepRec === s) stepStatus('Kaydediliyor: yapmak istediğiniz işlemi tıklayarak yapın'); continue; }
+      onStepEvent(s, ev);
+    }
+  });
+  proc.on('exit', () => { if (stepRec === s && !s.ending && !s.finishing) stepStatus('Tıklama izleyici durdu — "Bitti" ile kaydedin'); });
+  tray.setToolTip('Snagthat — adımlar kaydediliyor (Ctrl+Shift+G ile bitir)');
+}
+function onStepEvent(s, ev) {
+  const drop = () => { try { fs.unlinkSync(ev.file); } catch { /* ignore */ } };
+  if (stepRec !== s || s.ending) return drop();
+  // clicks on Snagthat's own control bar / main window are not steps
+  const own = [s.barWin, mainWin].filter((w) => w && !w.isDestroyed()).map((w) => Number(w.getNativeWindowHandle().readBigUInt64LE(0)));
+  if (own.includes(Number(ev.hwnd)) || s.paused) return drop();
+  const prev = s.steps[s.steps.length - 1];
+  const now = ev.t;
+  if (prev && prev.ev.btn === ev.btn && now - prev.t < 550 && Math.hypot(prev.ev.x - ev.x, prev.ev.y - ev.y) < 8) {
+    // second click of a double-click: keep the first screenshot, reword the step
+    if (!prev.dbl) { prev.dbl = true; if (!prev.edited) prev.text = stepText(prev.ev, true); }
+    drop();
+    stepStatus();
+    return;
+  }
+  const mon = ev.mon;
+  const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let win = null;
+  if (ev.win && ev.win.w > 40 && ev.win.h > 40) {
+    const x1 = cl(ev.win.x - mon.x, 0, mon.w), y1 = cl(ev.win.y - mon.y, 0, mon.h);
+    const x2 = cl(ev.win.x + ev.win.w - mon.x, 0, mon.w), y2 = cl(ev.win.y + ev.win.h - mon.y, 0, mon.h);
+    // a maximised window or the desktop is the whole screen anyway
+    if (x2 - x1 > 40 && y2 - y1 > 40 && !(x2 - x1 >= mon.w - 2 && y2 - y1 >= mon.h - 2)) win = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  s.steps.push({
+    t: now, ev, dbl: false,
+    img: path.basename(ev.file),
+    click: { x: ev.x - mon.x, y: ev.y - mon.y },
+    win, view: win ? 'window' : 'full',
+    text: stepText(ev, false),
+    app: appLabel(ev),
+  });
+  stepStatus();
+}
+function endStepCapture() {
+  const s = stepRec;
+  if (!s) return null;
+  s.ending = true;
+  stepRec = null;
+  try { s.proc.kill(); } catch { /* ignore */ }
+  if (!s.barWin.isDestroyed()) s.barWin.destroy();
+  tray.setToolTip('Snagthat');
+  return s;
+}
+async function finishStepCapture() {
+  const cur = stepRec;
+  if (!cur || cur.finishing) return;
+  cur.finishing = true;
+  // let the helper describe clicks that are still queued, then exit on its own
+  if (cur.proc.exitCode === null) {
+    stepStatus('Kılavuz hazırlanıyor…');
+    const done = new Promise((res) => cur.proc.once('close', res));
+    try { cur.proc.stdin.end(); } catch { /* ignore */ }
+    await Promise.race([done, sleep(8000)]);
+  }
+  if (stepRec !== cur) return;   // cancelled meanwhile
+  const s = endStepCapture();
+  await sleep(100);
+  if (!s.steps.length) {
+    removeStepTmp(s.tmp);
+    showMain();
+    mainWin.webContents.send('app:toast', 'Hiç tıklama kaydedilmedi');
+    return;
+  }
+  const guide = {
+    version: 1,
+    title: 'Adım adım kılavuz',
+    created: new Date().toISOString(),
+    showMarkers: true,
+    steps: s.steps.map((x) => ({ img: x.img, click: x.click, win: x.win, view: x.view, text: x.text, app: x.app, blur: [] })),
+  };
+  try {
+    s.dir = newGuideFolder();
+    for (const x of s.steps) fs.copyFileSync(path.join(s.tmp, x.img), path.join(s.dir, x.img));
+    fs.writeFileSync(path.join(s.dir, 'guide.json'), JSON.stringify(guide, null, 2));
+  } catch (e) {
+    // keep the temp screenshots: they are the only copy
+    console.error('guide save', e);
+    showMain();
+    dialog.showErrorBox('Kılavuz kaydedilemedi', `${e.message}\n\nAdım görüntüleri burada duruyor:\n${s.tmp}`);
+    return;
+  }
+  removeStepTmp(s.tmp);
+  showMain();
+  mainWin.webContents.send('capture:new', { file: s.dir, guide: true });
+}
+function cancelStepCapture() {
+  const s = endStepCapture();
+  if (!s) return;
+  setTimeout(() => removeStepTmp(s.tmp), 400);
+  if (s.wasVisible) showMain();
+}
+function toggleStepCapture() { if (stepRec) finishStepCapture(); else startStepCapture(); }
+
+function readGuide(dir) {
+  return JSON.parse(fs.readFileSync(path.join(dir, 'guide.json'), 'utf8'));
+}
+const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function guideHtml(g, imgSrc) {
+  const steps = g.steps.map((s, i) => `
+  <section class="step">
+    <div class="head"><span class="n">${i + 1}</span><p>${escHtml(s.text).replace(/\n/g, '<br>')}</p></div>
+    ${s.png ? `<img src="${imgSrc(s, i)}" width="${s.w}" alt="Adım ${i + 1}">` : ''}
+  </section>`).join('');
+  return `<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>${escHtml(g.title)}</title>
+<style>
+  body { font: 15px/1.55 "Segoe UI", system-ui, sans-serif; color: #1d1f27; max-width: 980px; margin: 40px auto; padding: 0 28px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: #7a7e8c; margin: 0 0 32px; font-size: 13px; }
+  .step { margin: 0 0 40px; break-inside: avoid; page-break-inside: avoid; }
+  .head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+  .n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #e8492b; color: #fff; font-weight: 700;
+       display: grid; place-items: center; font-size: 14px; margin-top: -2px; }
+  .head p { margin: 2px 0 0; font-size: 16px; }
+  img { max-width: 100%; height: auto; border: 1px solid #dfe1e8; border-radius: 6px; box-shadow: 0 4px 18px rgba(20,22,30,.08); }
+  @media print { body { margin: 0 auto; } img { box-shadow: none; max-height: 19cm; width: auto; } }
+</style></head>
+<body><h1>${escHtml(g.title)}</h1><p class="sub">${escHtml(g.subtitle || '')}</p>${steps}
+</body></html>`;
+}
+function guideMarkdown(g, imgPath) {
+  let md = `# ${g.title}\n\n${g.subtitle ? `_${g.subtitle}_\n\n` : ''}`;
+  g.steps.forEach((s, i) => {
+    md += `## Adım ${i + 1}\n\n${s.text}\n\n`;
+    if (s.png) md += `![Adım ${i + 1}](${imgPath(s, i)})\n\n`;
+  });
+  return md;
+}
+const safeName = (s) => String(s || 'Kılavuz').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Kılavuz';
+async function exportGuide({ format, title, subtitle, steps }) {
+  const g = {
+    title: title || 'Kılavuz', subtitle,
+    steps: steps.map((s) => {
+      if (!s.dataURL) return { text: s.text };
+      const img = nativeImage.createFromDataURL(s.dataURL);
+      const sz = img.getSize();
+      return { text: s.text, png: img.toPNG(), w: sz.width, h: sz.height };
+    }),
+  };
+  const ext = { docx: 'docx', pdf: 'pdf', html: 'html', md: 'md' }[format];
+  if (!ext) return null;
+  const names = { docx: 'Word belgesi', pdf: 'PDF', html: 'Web sayfası', md: 'Markdown' };
+  if (process.env.SNAG_SELFTEST) return writeGuideExport(format, g, path.join(process.env.SNAG_SELFTEST, `export.${ext}`));
+  const r = await dialog.showSaveDialog(mainWin, {
+    defaultPath: path.join(app.getPath('documents'), `${safeName(g.title)}.${ext}`),
+    filters: [{ name: names[format], extensions: [ext] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const out = r.filePath;
+  return writeGuideExport(format, g, out);
+}
+async function writeGuideExport(format, g, out) {
+  if (format === 'docx') {
+    fs.writeFileSync(out, require('./docx').buildDocx(g));
+  } else if (format === 'html') {
+    fs.writeFileSync(out, guideHtml(g, (s) => `data:image/png;base64,${s.png.toString('base64')}`));
+  } else if (format === 'md') {
+    const folderName = `${path.basename(out, path.extname(out))}_görseller`;
+    const folder = path.join(path.dirname(out), folderName);
+    fs.mkdirSync(folder, { recursive: true });
+    g.steps.forEach((s, i) => { if (s.png) fs.writeFileSync(path.join(folder, `adim_${String(i + 1).padStart(2, '0')}.png`), s.png); });
+    fs.writeFileSync(out, guideMarkdown(g, (s, i) => `${encodeURI(folderName)}/adim_${String(i + 1).padStart(2, '0')}.png`));
+  } else if (format === 'pdf') {
+    const tmp = path.join(app.getPath('temp'), `snagthat-guide-${Date.now()}.html`);
+    fs.writeFileSync(tmp, guideHtml(g, (s) => `data:image/png;base64,${s.png.toString('base64')}`));
+    const w = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+    try {
+      await w.loadFile(tmp);
+      const pdf = await w.webContents.printToPDF({
+        pageSize: 'A4', printBackground: true, margins: { top: 0.6, bottom: 0.6, left: 0.5, right: 0.5 },
+      });
+      fs.writeFileSync(out, pdf);
+    } finally {
+      w.destroy();
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+  return out;
+}
+
 /* ---------------- IPC ---------------- */
 function setupIpc() {
   // overlay
@@ -529,6 +845,7 @@ function setupIpc() {
   // app-triggered captures
   ipcMain.on('app:capture', (e, mode) => {
     if (mode === 'delay') startCapture('image', { delay: settings.delay });
+    else if (mode === 'steps') startStepCapture();
     else startCapture(mode);
   });
   ipcMain.handle('capture:windows', async () => {
@@ -578,11 +895,65 @@ function setupIpc() {
     scrollStatus(sc.auto ? 'Otomatik kaydırma açık' : 'Elle kaydırın, bitince "Bitti"ye basın');
   });
   ipcMain.on('scroll:finish', () => finishScroll());
+  ipcMain.on('steps:pause', () => {
+    if (!stepRec) return;
+    stepRec.paused = !stepRec.paused;
+    stepStatus(stepRec.paused ? 'Duraklatıldı — tıklamalar kaydedilmiyor' : 'Kaydediliyor');
+  });
+  ipcMain.on('steps:finish', () => finishStepCapture());
+  ipcMain.on('steps:cancel', () => cancelStepCapture());
+
+  // step guides
+  ipcMain.handle('guide:load', (e, dir) => {
+    if (!inCaptureDir(dir)) return null;
+    try { return readGuide(dir); } catch { return null; }
+  });
+  ipcMain.handle('guide:image', (e, { dir, img }) => {
+    const p = path.join(dir, path.basename(img));
+    if (!inCaptureDir(p) || !fs.existsSync(p)) return null;
+    return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`;
+  });
+  ipcMain.handle('guide:save', (e, { dir, guide }) => {
+    if (!inCaptureDir(dir) || !fs.existsSync(path.join(dir, 'guide.json'))) return false;
+    // drop images of deleted steps only when the guide is saved, so undo within a session keeps working
+    fs.writeFileSync(path.join(dir, 'guide.json'), JSON.stringify(guide, null, 2));
+    return true;
+  });
+  ipcMain.handle('guide:export', async (e, payload) => {
+    try {
+      const file = await exportGuide(payload);
+      if (file) exportedFiles.add(file);
+      return { file };
+    } catch (err) { return { error: err.message }; }
+  });
+  ipcMain.on('guide:reveal', (e, file) => { if (exportedFiles.has(file) && fs.existsSync(file)) shell.showItemInFolder(file); });
+  ipcMain.on('guide:open', (e, file) => {
+    if (process.env.SNAG_SELFTEST) return;
+    if (exportedFiles.has(file) && fs.existsSync(file)) shell.openPath(file);
+  });
   ipcMain.on('scroll:cancel', () => { const s = endScroll(); if (s && s.wasVisible) showMain(); });
 
   // library
   ipcMain.handle('lib:list', () => {
     ensureDirs();
+    const guides = [];
+    if (fs.existsSync(GUIDE_DIR)) {
+      for (const d of fs.readdirSync(GUIDE_DIR)) {
+        const dir = path.join(GUIDE_DIR, d);
+        const gj = path.join(dir, 'guide.json');
+        if (!fs.existsSync(gj)) continue;
+        try {
+          const g = readGuide(dir);
+          const st = fs.statSync(gj);
+          const first = g.steps[0] && path.join(dir, path.basename(g.steps[0].img));
+          guides.push({
+            name: g.title, path: dir, type: 'guide', count: g.steps.length,
+            url: first && fs.existsSync(first) ? `${pathToFileURL(first).href}?v=${Math.round(st.mtimeMs)}` : '',
+            mtime: fs.statSync(dir).birthtimeMs || st.mtimeMs, size: 0,
+          });
+        } catch { /* skip broken guide */ }
+      }
+    }
     return fs.readdirSync(CAPTURE_DIR)
       .filter((f) => /\.(png|jpe?g|webm|mp4)$/i.test(f))
       .map((f) => {
@@ -593,11 +964,13 @@ function setupIpc() {
           type: /\.(webm|mp4)$/i.test(f) ? 'video' : 'image', mtime: st.mtimeMs, size: st.size,
         };
       })
+      .concat(guides)
       .sort((a, b) => b.mtime - a.mtime);
   });
   ipcMain.handle('lib:delete', async (e, p) => {
     if (!inCaptureDir(p)) return false;
     await shell.trashItem(p);
+    if (path.dirname(p) === GUIDE_DIR) return true;
     const m = metaPaths(p);
     for (const f of [m.json, m.orig]) if (fs.existsSync(f)) await shell.trashItem(f);
     return true;
@@ -657,7 +1030,15 @@ function setupIpc() {
     fs.copyFileSync(p, r.filePath);
     return r.filePath;
   });
+  ipcMain.handle('redact:scan', async (e, { path: p, raw }) => {
+    if (!inCaptureDir(p) || !fs.existsSync(p)) return { error: 'Dosya bulunamadı' };
+    // the editor draws on the original image when the capture has saved annotations
+    const m = metaPaths(p);
+    const base = !raw && fs.existsSync(m.json) && fs.existsSync(m.orig) ? m.orig : p;
+    try { return await scanSensitive(base); } catch (err) { return { error: err.message }; }
+  });
   ipcMain.on('clip:image', (e, dataURL) => clipboard.writeImage(nativeImage.createFromDataURL(dataURL)));
+  ipcMain.on('clip:text', (e, text) => clipboard.writeText(String(text)));
   ipcMain.on('drag:start', (e, p) => {
     if (!inCaptureDir(p)) return;
     let icon = nativeImage.createFromPath(p);
@@ -699,8 +1080,130 @@ app.whenReady().then(() => {
   createTray();
   registerShortcuts();
   setupUpdater();
-  if (process.env.SNAG_SELFTEST) (process.env.SNAG_SELFTEST_MODE === 'scroll' ? runScrollTest : runSelfTest)(process.env.SNAG_SELFTEST).catch((e) => { console.error('SELFTEST FAIL', e); app.exit(1); });
+  if (process.env.SNAG_SELFTEST) {
+    const tests = { scroll: runScrollTest, features: runFeatureTest };
+    (tests[process.env.SNAG_SELFTEST_MODE] || runSelfTest)(process.env.SNAG_SELFTEST).catch((e) => {
+      console.error('SELFTEST FAIL', e);
+      try { fs.writeFileSync(path.join(process.env.SNAG_SELFTEST, 'error.txt'), String(e && e.stack)); } catch { /* ignore */ }
+      app.exit(1);
+    });
+  }
 });
+
+/* Developer self-test for Step Capture (real clicks on a test window) and Smart Redact. */
+async function runFeatureTest(outDir) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const result = { steps: null, exports: {}, guideRedact: null, editorRedact: null };
+  const snap = async (w, name) => fs.writeFileSync(path.join(outDir, name), (await w.webContents.capturePage()).toPNG());
+  await sleep(2000);
+  mainWin.hide();
+  const page = new BrowserWindow({ x: 90, y: 70, width: 780, height: 500, show: true, alwaysOnTop: true, autoHideMenuBar: true, title: 'Fatura Portalı' });
+  page.removeMenu();
+  await page.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><head><title>Fatura Portalı</title>
+    <style>body{font:15px Segoe UI;margin:24px;background:#f5f6fa}button{font:inherit;padding:8px 16px;margin:6px}nav a{margin-right:16px}
+    .card{background:#fff;border-radius:8px;padding:16px;margin-top:14px;line-height:1.8}</style></head><body>
+    <nav><a href="#" id="lnk">Faturalarım</a><a href="#">Profil</a></nav>
+    <div class="card">Müşteri: Deniz Kaya<br>E-posta: deniz.kaya@ornekfirma.com<br>Telefon: +90 533 765 43 21<br>
+    Kart: 4539 1488 0343 6467</div>
+    <button id="new">Yeni fatura</button><button id="save">Kaydet</button>
+    <input id="note" aria-label="Açıklama" placeholder="Açıklama" style="font:inherit;padding:6px;width:220px"></body></html>`)}`);
+  await sleep(800);
+  const cb = page.getContentBounds();
+  const pos = async (sel) => {
+    const r = await page.webContents.executeJavaScript(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    return screen.dipToScreenPoint({ x: Math.round(cb.x + r.x), y: Math.round(cb.y + r.y) });
+  };
+  ensureInputHelper();
+  await inputProc.ready;
+  const click = async (sel, btn = 'L', wait = 1800, times = 1) => {
+    const p = await pos(sel);
+    inputProc.stdin.write(`c ${p.x} ${p.y} ${btn}\n`.repeat(times));
+    await sleep(wait);
+  };
+
+  // ---- Step Capture ----
+  startStepCapture();
+  const t0 = Date.now();
+  while (Date.now() - t0 < 20000 && !(stepRec && stepRec.ready)) await sleep(50);
+  result.readyMs = Date.now() - t0;
+  // no pauses: clicks that arrive while the previous one is processed must not be lost
+  await click('#lnk', 'L', 200);
+  await click('#new', 'L', 200);
+  await click('#save', 'L', 700, 2);   // double-click → one step
+  await click('#note', 'R', 150);
+  if (stepRec) await snap(stepRec.barWin, 'steps-bar.png');
+  const live = stepRec;
+  await finishStepCapture();
+  result.liveSteps = live ? live.steps.map((s) => ({ text: s.text, ms: s.ev.ms, t: s.ev.t, dbl: s.dbl, name: s.ev.name, ctype: s.ev.ctype, view: s.view })) : null;
+  await sleep(1500);
+  const guides = fs.existsSync(GUIDE_DIR) ? fs.readdirSync(GUIDE_DIR).map((d) => path.join(GUIDE_DIR, d)) : [];
+  const gdir = guides.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+  result.guideDir = gdir;
+  result.steps = gdir ? readGuide(gdir).steps.map((s) => ({ text: s.text, view: s.view, win: s.win, click: s.click, img: s.img })) : null;
+  result.files = gdir ? fs.readdirSync(gdir) : [];
+  await snap(mainWin, 'guide-view.png');
+  result.tmpLeft = live ? fs.existsSync(live.tmp) : null;
+
+  // ---- exports from the guide view ----
+  const wc = mainWin.webContents;
+  for (const f of ['docx', 'pdf', 'html', 'md']) {
+    result.exports[f] = await wc.executeJavaScript(`Guide.exportAs(${JSON.stringify(f)})`);
+  }
+  // ---- Smart Redact on all guide steps ----
+  result.guideRedact = await wc.executeJavaScript('Guide.redactAll()');
+  await sleep(2500);
+  await snap(mainWin, 'guide-redacted.png');
+  await wc.executeJavaScript('document.getElementById("guideView").scrollTop = 0');
+
+  // ---- cancelling must leave no screenshots behind ----
+  mainWin.hide();
+  const guidesBefore = fs.readdirSync(GUIDE_DIR).length;
+  await startStepCapture();
+  const tc = Date.now();
+  while (Date.now() - tc < 20000 && !(stepRec && stepRec.ready)) await sleep(50);
+  await click('#new', 'L', 500);
+  const cancelled = stepRec;
+  const shotsBefore = fs.readdirSync(cancelled.tmp).length;
+  cancelStepCapture();
+  await sleep(1800);
+  result.cancel = { shotsBefore, tmpLeft: fs.existsSync(cancelled.tmp), guidesAdded: fs.readdirSync(GUIDE_DIR).length - guidesBefore };
+  page.destroy();
+
+  // ---- Smart Redact in the image editor ----
+  if (process.env.SNAG_TEST_IMAGE) {
+    ensureDirs();
+    const file = newCapturePath('png');
+    fs.copyFileSync(process.env.SNAG_TEST_IMAGE, file);
+    showMain();
+    wc.send('capture:new', { file });
+    await sleep(2500);
+    await wc.executeJavaScript('document.querySelector("[data-tool=blur]").click()');
+    await sleep(400);
+    await snap(mainWin, 'editor-blur-tool.png');
+    await wc.executeJavaScript('document.getElementById("pRedact").click()');
+    const t2 = Date.now();
+    let toastText = '';
+    while (Date.now() - t2 < 30000) {
+      toastText = await wc.executeJavaScript('document.getElementById("toast").textContent');
+      if (/karartıldı|bulunamadı|Taranamadı/.test(toastText)) break;
+      await sleep(400);
+    }
+    await sleep(1500);
+    await snap(mainWin, 'editor-redacted.png');
+    const meta = metaPaths(file).json;
+    const state = fs.existsSync(meta) ? JSON.parse(fs.readFileSync(meta, 'utf8')) : null;
+    result.editorRedact = { toast: toastText, blurObjects: state ? state.objects.filter((o) => o.type === 'blur').length : null, file };
+  }
+  fs.writeFileSync(path.join(outDir, 'features-result.json'), JSON.stringify(result, null, 2));
+  // remove only what this test created
+  if (live && gdir === live.dir) fs.rmSync(gdir, { recursive: true, force: true });
+  if (result.editorRedact) {
+    const m = metaPaths(result.editorRedact.file);
+    for (const f of [result.editorRedact.file, m.json, m.orig]) fs.rmSync(f, { force: true });
+  }
+  quitting = true;
+  app.exit(0);
+}
 
 /* Developer self-test for scrolling capture on a real long page with a sticky header. */
 async function runScrollTest(outDir) {
@@ -825,5 +1328,6 @@ app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (inputProc && inputProc.exitCode === null) inputProc.kill();
+  if (stepRec) { try { stepRec.proc.kill(); } catch { /* ignore */ } removeStepTmp(stepRec.tmp); }
 });
 app.on('window-all-closed', (e) => e.preventDefault());

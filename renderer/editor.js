@@ -651,6 +651,22 @@
       moveObj(S.sel, dx, dy); changed();
     },
     deselect() { S.sel = null; render(); emit('sel'); },
+    // Smart Redact: add pixelation boxes (image pixel rects) as one undo step; skips areas already blurred
+    addRedactions(rects) {
+      if (!S.img) return 0;
+      const ov = (a, b) => {
+        const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+        return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0;
+      };
+      const existing = S.objects.filter((o) => o.type === 'blur').map(norm);
+      const add = rects.filter((r) => r.w > 2 && r.h > 2 && !existing.some((b) => ov(b, r) > 0.8));
+      if (!add.length) return 0;
+      pushUndo();
+      const width = Math.max(4, (styles.blur && styles.blur.width) || 4);
+      for (const r of add) S.objects.push({ type: 'blur', x: r.x, y: r.y, w: r.w, h: r.h, width, redact: true });
+      S.sel = null; changed(); emit('sel');
+      return add.length;
+    },
     resetCrop() {
       if (!S.img) return;
       pushUndo(); S.crop = { x: 0, y: 0, w: S.img.naturalWidth, h: S.img.naturalHeight }; render(); fit(); changed(); emit('sel');

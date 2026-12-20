@@ -18,15 +18,27 @@ Windows için ekran yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran 
 | `Ctrl+Shift+F` | Tam ekran yakala |
 | `Ctrl+Alt+S` | Kaydırmalı yakala (tekrar basınca biter) |
 | `Ctrl+Shift+R` | Video kaydı başlat / durdur |
+| `Ctrl+Shift+G` | Adım kaydı başlat / bitir |
 
 Yakalamalar `Resimler\Snagthat` klasörüne kaydedilir ve panoya kopyalanır.
+
+## Adım adım kılavuz
+
+**Adımlar** düğmesine basın, çubuk hazır olunca işlemi normal şekilde yapın. Her tıklamada ekran görüntüsü alınır ve adım metni yazılır.
+**Bitti** deyince metinleri düzenleyebileceğiniz bir kılavuz açılır; Word, PDF, HTML ya da Markdown olarak dışa aktarılır.
+Klavyeyle yazılanlar kaydedilmez.
+
+## Akıllı karartma
+
+Bulanıklaştır aracındaki **Hassas bilgileri karart** düğmesi e-posta, telefon, kart numarası, IBAN, T.C. kimlik no, IP adresi ve yüzleri
+bulup karartır. Tarama Windows'un kendi metin tanımasıyla bilgisayarda yapılır. Her şeyi yakalayamayabilir, paylaşmadan önce sonucu kontrol edin.
 
 ## Geliştirme
 
 ```powershell
 npm install
 npm start          # uygulamayı geliştirme modunda çalıştırır
-npm test           # kaydırmalı yakalama birleştirici testleri
+npm test           # birleştirici ve akıllı karartma testleri
 npm run dist       # dist\ altında kurulum dosyası üretir (yayınlamaz)
 ```
 

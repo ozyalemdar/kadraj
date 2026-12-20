@@ -13,7 +13,7 @@
   "scripts": {
     "start": "electron .",
     "icon": "node scripts/make-icon.js",
-    "test": "node scripts/test-stitch.js",
+    "test": "node scripts/test-stitch.js && node scripts/test-redact.js",
     "dist": "electron-builder --win nsis --publish never",
     "release": "node scripts/release.js"
   },
@@ -28,6 +28,9 @@
       "main.js",
       "preload.js",
       "stitch.js",
+      "sensitive.js",
+      "docx.js",
+      "native/**",
       "renderer/**",
       "assets/**"
     ],

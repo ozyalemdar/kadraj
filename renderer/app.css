@@ -74,6 +74,40 @@ main { display: grid; grid-template-columns: 58px 1fr 244px; min-height: 0; }
 .video-view video { max-width: 100%; max-height: calc(100vh - 290px); border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.55); background: #000; }
 .video-meta { color: var(--muted); }
 
+/* ---------- step guide ---------- */
+.guide-view { display: none; position: absolute; inset: 0; overflow-y: auto; padding: 32px 24px 60px; }
+.has-guide .guide-view { display: block; }
+.has-guide .empty { display: none; }
+.gdoc { max-width: 900px; margin: 0 auto; background: #fbfbfd; color: #1d1f27; border-radius: 12px; padding: 36px 44px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.45); user-select: text; }
+.gtitle { width: 100%; border: 0; background: transparent; font: 700 26px "Segoe UI", sans-serif; color: #1d1f27; padding: 4px 6px; margin-left: -6px; border-radius: 6px; outline: none; }
+.gtitle:hover, .gtitle:focus { background: #eef0f5; }
+.gsub { color: #7a7e8c; font-size: 13px; margin: 2px 0 28px; }
+.gstep { margin-bottom: 34px; }
+.ghead { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
+.gn { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #e8492b; color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+.gtext { flex: 1; border: 0; background: transparent; resize: none; overflow: hidden; font: 15px/1.5 "Segoe UI", sans-serif; color: #1d1f27; padding: 4px 6px; border-radius: 6px; outline: none; min-height: 30px; }
+.gtext:hover, .gtext:focus { background: #eef0f5; }
+.gtools { display: flex; gap: 2px; opacity: .25; transition: opacity .12s; }
+.gstep:hover .gtools { opacity: 1; }
+.gtools button { width: 30px; height: 30px; border: 0; border-radius: 7px; background: transparent; color: #4a4e5c; cursor: pointer; display: grid; place-items: center; }
+.gtools button:hover { background: #e3e6ee; }
+.gtools button.danger:hover { background: #ffe1df; color: #d62d20; }
+.gtools button:disabled { opacity: .3; cursor: default; background: transparent; }
+.gtools svg { width: 16px; height: 16px; }
+.gimg { position: relative; min-height: 80px; margin-left: 42px; }
+.gimg img { display: block; max-width: 100%; border: 1px solid #dfe1e8; border-radius: 6px; box-shadow: 0 4px 18px rgba(20,22,30,.08); }
+.gimg img:not([src]) { display: none; }
+.gload { color: #9a9daa; font-size: 12px; }
+.gapp { margin: 6px 0 0 42px; color: #9a9daa; font-size: 12px; }
+.gempty { color: #7a7e8c; padding: 20px 0 30px; }
+.export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 16px 18px 20px; }
+.export-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; text-align: left; }
+.export-grid button:hover { border-color: var(--accent); }
+.export-grid b { font-size: 14px; }
+.export-grid span { color: var(--muted); font-size: 12px; }
+.thumb .badge.guide i { background: #34c759; }
+.props .stat { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+
 .zoombar {
   position: absolute; right: 14px; bottom: 14px; display: none; align-items: center; gap: 2px;
   background: rgba(25, 26, 33, .92); border: 1px solid var(--line); border-radius: 9px; padding: 3px;
@@ -117,6 +151,9 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
 .sbtn { height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .sbtn:hover { border-color: #3d4152; }
 .sbtn.danger:hover { border-color: #ff3b30; color: #ff6b61; }
+.sbtn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; font-weight: 600; }
+.sbtn.primary:hover { filter: brightness(1.08); }
+.sbtn:disabled { opacity: .55; cursor: default; filter: none; }
 .sbtn svg { width: 15px; height: 15px; }
 .hint { color: var(--muted); line-height: 1.5; font-size: 12px; }
 .hint kbd { font-size: 10px; }
