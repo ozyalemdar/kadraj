@@ -498,7 +498,7 @@ snag.on('app:update', (u) => showUpdate(u));
 
 async function openSettings() {
   const { settings, shortcuts, captureDir, version, update, packaged } = await snag.invoke('settings:get');
-  $('#setVersion').textContent = `Snagthat ${version}`;
+  $('#setVersion').textContent = `Kadraj ${version}`;
   showUpdate(update, packaged);
   $('#setCheck').onclick = () => snag.send(update.status === 'ready' ? 'app:installUpdate' : 'app:checkUpdate');
   $('#setClip').checked = settings.copyToClipboard;

@@ -1,4 +1,4 @@
-/* Snagthat annotation editor: object-based, non-destructive, autosaving. */
+/* Kadraj annotation editor: object-based, non-destructive, autosaving. */
 (function () {
   const cv = document.getElementById('cv');
   const ctx = cv.getContext('2d');

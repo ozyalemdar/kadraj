@@ -1,4 +1,4 @@
-﻿# Snagthat Smart Redact helper: Windows OCR (text + word boxes) and face detection.
+﻿# Kadraj Smart Redact helper: Windows OCR (text + word boxes) and face detection.
 # Input: $env:SNAG_IN = path of a PNG/JPEG. Output: one JSON line on stdout.
 # Runs fully offline on built-in Windows 10/11 APIs (Windows.Media.Ocr, Windows.Media.FaceAnalysis).
 $ErrorActionPreference = 'Stop'

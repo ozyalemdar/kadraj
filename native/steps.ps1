@@ -1,4 +1,4 @@
-# Snagthat Step Capture helper.
+# Kadraj Step Capture helper.
 # Watches global mouse clicks; on each button press it immediately grabs the monitor under the cursor
 # (before the clicked app redraws), then describes what was clicked with UI Automation.
 # Writes one JSON line per click to stdout. Output folder: $env:SNAG_STEPDIR. Stop by killing the process.

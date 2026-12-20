@@ -32,7 +32,7 @@ try {
   publish();
 }
 const assets = execSync(`gh release view v${version} --json assets --jq "[.assets[].name] | join(\\",\\")"`, { cwd: root, encoding: 'utf8' }).trim();
-for (const need of ['latest.yml', `Snagthat-Setup-${version}.exe`]) {
+for (const need of ['latest.yml', `Kadraj-Setup-${version}.exe`]) {
   if (!assets.split(',').includes(need)) throw new Error(`Release is missing ${need} (has: ${assets})`);
 }
-console.log(`\nPublished Snagthat ${version}: https://github.com/ozyalemdar/snagthat/releases/tag/v${version}`);
+console.log(`\nPublished Kadraj ${version}: https://github.com/ozyalemdar/kadraj/releases/tag/v${version}`);

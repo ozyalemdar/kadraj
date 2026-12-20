@@ -7,13 +7,17 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { exec } = require('child_process');
 
+// The app was called Snagthat until 1.0.1: keep using the settings and captures folders it left behind.
+const orOld = (base, name, old) => (fs.existsSync(path.join(base, old)) ? path.join(base, old) : path.join(base, name));
+app.setPath('userData', orOld(app.getPath('appData'), 'Kadraj', 'Snagthat'));
+
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const ROOT = __dirname;
 const PRELOAD = path.join(ROOT, 'preload.js');
 const ICON = nativeImage.createFromPath(path.join(ROOT, 'assets', 'icon.png'));
 const TRAY_ICON = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
-const CAPTURE_DIR = path.join(app.getPath('pictures'), 'Snagthat');
+const CAPTURE_DIR = orOld(app.getPath('pictures'), 'Kadraj', 'Snagthat');
 const META_DIR = path.join(CAPTURE_DIR, '.snagthat');
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = { copyToClipboard: true, delay: 3, mic: false, fps: 30, openAtLogin: false };
@@ -64,7 +68,7 @@ function saveSettings() {
 function createMainWindow() {
   mainWin = new BrowserWindow({
     width: 1320, height: 860, minWidth: 960, minHeight: 620,
-    title: 'Snagthat', icon: ICON, show: false, backgroundColor: '#121318',
+    title: 'Kadraj', icon: ICON, show: false, backgroundColor: '#121318',
     autoHideMenuBar: true,
     webPreferences: { preload: PRELOAD },
   });
@@ -103,17 +107,17 @@ function setupUpdater() {
     } catch { /* ignore */ }
   };
   autoUpdater.logger = { info: log('INFO'), warn: log('WARN'), error: log('ERROR'), debug: () => {} };
-  log('INFO')(`Snagthat ${app.getVersion()} started`);
+  log('INFO')(`Kadraj ${app.getVersion()} started`);
   autoUpdater.on('update-available', (info) => { updateState = { status: 'downloading', version: info.version, percent: 0 }; notifyUpdate(); });
   autoUpdater.on('download-progress', (p) => { updateState = { ...updateState, status: 'downloading', percent: Math.round(p.percent) }; notifyUpdate(); });
   autoUpdater.on('update-not-available', () => {
     updateState = { status: 'latest' }; notifyUpdate();
-    if (manualCheck) dialog.showMessageBox({ type: 'info', title: 'Snagthat', message: `En güncel sürümü kullanıyorsunuz (${app.getVersion()}).` });
+    if (manualCheck) dialog.showMessageBox({ type: 'info', title: 'Kadraj', message: `En güncel sürümü kullanıyorsunuz (${app.getVersion()}).` });
     manualCheck = false;
   });
   autoUpdater.on('error', (err) => {
     updateState = { status: 'error', message: err.message }; notifyUpdate();
-    if (manualCheck) dialog.showMessageBox({ type: 'warning', title: 'Snagthat', message: 'Güncelleme denetlenemedi.', detail: err.message });
+    if (manualCheck) dialog.showMessageBox({ type: 'warning', title: 'Kadraj', message: 'Güncelleme denetlenemedi.', detail: err.message });
     manualCheck = false;
   });
   autoUpdater.on('update-downloaded', async (info) => {
@@ -122,7 +126,7 @@ function setupUpdater() {
     if (process.env.SNAG_SELFTEST) return;
     const r = await dialog.showMessageBox({
       type: 'info', buttons: ['Şimdi yeniden başlat', 'Sonra'], defaultId: 0, cancelId: 1,
-      title: 'Snagthat güncellemesi', message: `Snagthat ${info.version} hazır`,
+      title: 'Kadraj güncellemesi', message: `Kadraj ${info.version} hazır`,
       detail: 'Yeniden başlatınca yeni sürüm yüklenir. "Sonra" derseniz uygulamadan çıkarken otomatik yüklenir.',
     });
     if (r.response === 0) installUpdate();
@@ -132,7 +136,7 @@ function setupUpdater() {
 }
 function checkUpdates(manual) {
   if (!autoUpdater) {
-    if (manual) dialog.showMessageBox({ type: 'info', title: 'Snagthat', message: 'Güncelleme denetimi yalnızca kurulu sürümde çalışır.' });
+    if (manual) dialog.showMessageBox({ type: 'info', title: 'Kadraj', message: 'Güncelleme denetimi yalnızca kurulu sürümde çalışır.' });
     return;
   }
   if (updateState.status === 'ready') { if (manual) installUpdate(); return; }
@@ -161,7 +165,7 @@ function buildTrayMenu() {
     { label: 'Video kaydı\tCtrl+Shift+R', click: () => startCapture('video') },
     { label: 'Adım adım kılavuz kaydı\tCtrl+Shift+G', click: toggleStepCapture },
     { type: 'separator' },
-    { label: 'Snagthat\'ı aç', click: showMain },
+    { label: 'Kadraj\'ı aç', click: showMain },
     { label: 'Yakalama klasörü', click: () => { ensureDirs(); shell.openPath(CAPTURE_DIR); } },
     { type: 'separator' },
     upd,
@@ -172,7 +176,7 @@ function buildTrayMenu() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
   buildTrayMenu();
   tray.on('click', showMain);
 }
@@ -230,7 +234,7 @@ async function startCapture(mode, opts = {}) {
     busy = false;
     closeOverlays();
     if (wasVisible) showMain();
-    dialog.showErrorBox('Snagthat', `Yakalama başarısız: ${err.message}`);
+    dialog.showErrorBox('Kadraj', `Yakalama başarısız: ${err.message}`);
   }
 }
 
@@ -333,7 +337,7 @@ function destroyChrome(c) {
 function startRecording(shot, r, wasVisible) {
   const { frameWin, barWin } = createRegionChrome(shot, r, 'recorder.html', 360, 56);
   rec = { barWin, frameWin, shot, rect: r, wasVisible, sourceId: shot.sourceId };
-  tray.setToolTip('Snagthat — kaydediliyor (Ctrl+Shift+R ile durdur)');
+  tray.setToolTip('Kadraj — kaydediliyor (Ctrl+Shift+R ile durdur)');
 }
 
 /* ---------------- scrolling capture ---------------- */
@@ -413,7 +417,7 @@ function scrollStatus(msg) {
 async function startScrollCapture(shot, r, wasVisible) {
   const chrome = createRegionChrome(shot, r, 'scroll.html', 440, 56);
   sc = { ...chrome, shot, r, wasVisible, auto: true, stitcher: null, stopped: false, unchanged: 0, nomatch: 0 };
-  tray.setToolTip('Snagthat — kaydırmalı yakalama (Esc ile bitir)');
+  tray.setToolTip('Kadraj — kaydırmalı yakalama (Esc ile bitir)');
   try { globalShortcut.register('Escape', () => finishScroll()); } catch { /* ignore */ }
   ensureInputHelper();
   await sleep(500);
@@ -473,7 +477,7 @@ async function scrollLoop() {
   sc = null;
   destroyChrome(s);
   globalShortcut.unregister('Escape');
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
   return s;
 }
 function finishScroll() {
@@ -490,7 +494,7 @@ function endRecording() {
   if (!rec) return;
   destroyChrome(rec);
   rec = null;
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
 }
 
 /* ---------------- Windows helper scripts (native/*.ps1) ---------------- */
@@ -566,7 +570,7 @@ function newGuideFolder() {
 }
 // The helper writes screenshots to a temp folder. Only the ones that end up in a guide are copied to Pictures, by the
 // app itself: ransomware protection (e.g. Avast) lets an unsigned app change only files it created there.
-const STEP_TMP = path.join(app.getPath('temp'), 'snagthat-steps');
+const STEP_TMP = path.join(app.getPath('temp'), 'kadraj-steps');
 function removeStepTmp(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); return true; } catch (e) { console.error('step temp cleanup', e); return false; }
 }
@@ -616,12 +620,12 @@ async function startStepCapture() {
     }
   });
   proc.on('exit', () => { if (stepRec === s && !s.ending && !s.finishing) stepStatus('Tıklama izleyici durdu — "Bitti" ile kaydedin'); });
-  tray.setToolTip('Snagthat — adımlar kaydediliyor (Ctrl+Shift+G ile bitir)');
+  tray.setToolTip('Kadraj — adımlar kaydediliyor (Ctrl+Shift+G ile bitir)');
 }
 function onStepEvent(s, ev) {
   const drop = () => { try { fs.unlinkSync(ev.file); } catch { /* ignore */ } };
   if (stepRec !== s || s.ending) return drop();
-  // clicks on Snagthat's own control bar / main window are not steps
+  // clicks on Kadraj's own control bar / main window are not steps
   const own = [s.barWin, mainWin].filter((w) => w && !w.isDestroyed()).map((w) => Number(w.getNativeWindowHandle().readBigUInt64LE(0)));
   if (own.includes(Number(ev.hwnd)) || s.paused) return drop();
   const prev = s.steps[s.steps.length - 1];
@@ -659,7 +663,7 @@ function endStepCapture() {
   stepRec = null;
   try { s.proc.kill(); } catch { /* ignore */ }
   if (!s.barWin.isDestroyed()) s.barWin.destroy();
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
   return s;
 }
 async function finishStepCapture() {
@@ -782,7 +786,7 @@ async function writeGuideExport(format, g, out) {
     g.steps.forEach((s, i) => { if (s.png) fs.writeFileSync(path.join(folder, `adim_${String(i + 1).padStart(2, '0')}.png`), s.png); });
     fs.writeFileSync(out, guideMarkdown(g, (s, i) => `${encodeURI(folderName)}/adim_${String(i + 1).padStart(2, '0')}.png`));
   } else if (format === 'pdf') {
-    const tmp = path.join(app.getPath('temp'), `snagthat-guide-${Date.now()}.html`);
+    const tmp = path.join(app.getPath('temp'), `kadraj-guide-${Date.now()}.html`);
     fs.writeFileSync(tmp, guideHtml(g, (s) => `data:image/png;base64,${s.png.toString('base64')}`));
     const w = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
     try {
@@ -851,7 +855,7 @@ function setupIpc() {
   ipcMain.handle('capture:windows', async () => {
     const srcs = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 360, height: 220 } });
     return srcs
-      .filter((s) => s.name && s.name !== 'Snagthat' && !s.thumbnail.isEmpty())
+      .filter((s) => s.name && s.name !== 'Kadraj' && !s.thumbnail.isEmpty())
       .map((s) => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() }));
   });
   ipcMain.handle('capture:window', async (e, id) => {
@@ -1068,6 +1072,8 @@ app.on('second-instance', showMain);
 app.whenReady().then(() => {
   app.setAppUserModelId('com.snagthat.app');
   loadSettings();
+  // the exe name changed with the rename: point the Windows start-up entry at the current one
+  if (app.isPackaged && settings.openAtLogin) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
   ensureDirs();
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     if (!rec) return callback({});
