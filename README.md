@@ -1,10 +1,10 @@
-# Snagthat
+# Kadraj
 
 Windows için ekran yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran kaydı uygulaması.
 
 ## Kurulum
 
-[Son sürümü indirin](https://github.com/ozyalemdar/snagthat/releases/latest) → `Snagthat-Setup-x.y.z.exe` dosyasını çalıştırın.
+[Son sürümü indirin](https://github.com/ozyalemdar/kadraj/releases/latest) → `Kadraj-Setup-x.y.z.exe` dosyasını çalıştırın.
 
 - Yönetici yetkisi gerekmez; kullanıcı klasörüne kurulur, masaüstüne ve Başlat menüsüne kısayol ekler.
 - Uygulama imzasız olduğu için Windows ilk açılışta uyarı gösterebilir: **Ek bilgi → Yine de çalıştır**.
@@ -20,7 +20,13 @@ Windows için ekran yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran 
 | `Ctrl+Shift+R` | Video kaydı başlat / durdur |
 | `Ctrl+Shift+G` | Adım kaydı başlat / bitir |
 
-Yakalamalar `Resimler\Snagthat` klasörüne kaydedilir ve panoya kopyalanır.
+Yakalamalar `Resimler\Kadraj` klasörüne kaydedilir ve panoya kopyalanır.
+
+### Snagthat'tan geçiş
+
+Uygulamanın eski adı Snagthat'tı. Kadraj ayrı bir program olarak kurulur; eski Snagthat sürümleri Kadraj'a kendiliğinden güncellenmez.
+Kadraj'ı ilk kez açmadan önce Snagthat'ı sistem tepsisinden kapatın. Kadraj ilk açılışta `Resimler\Snagthat` klasörünü `Resimler\Kadraj` olarak taşır ve ayarları kopyalar, hiçbir dosya silinmez.
+Taşımadan sonra Snagthat'ı **Ayarlar → Uygulamalar** üzerinden kaldırabilirsiniz.
 
 ## Adım adım kılavuz
 

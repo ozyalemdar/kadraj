@@ -42,7 +42,7 @@ if (r.x < labelEnd - 6) { fails++; console.log(`FAIL  dikdörtgen etiketi de kap
 const ps = path.join(__dirname, '..', 'native', 'redact.ps1');
 for (const img of process.argv.slice(2)) {
   const t0 = Date.now();
-  const out = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps], { env: { ...process.env, SNAG_IN: path.resolve(img) }, encoding: 'utf8' });
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps], { env: { ...process.env, KADRAJ_IN: path.resolve(img) }, encoding: 'utf8' });
   const ocr = JSON.parse(out.trim().split('\n').pop());
   const found = findSensitive(ocr);
   console.log(`\n${path.basename(img)} (${Date.now() - t0} ms, OCR dili ${ocr.lang}, yüz algılama ${ocr.faceOk ? 'var' : 'yok'}): ${summarize(found) || 'bulunamadı'}`);

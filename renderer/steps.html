@@ -35,10 +35,10 @@
 </div>
 <script>
   const $ = (id) => document.getElementById(id);
-  $('pause').onclick = () => snag.send('steps:pause');
-  $('done').onclick = () => snag.send('steps:finish');
-  $('cancel').onclick = () => snag.send('steps:cancel');
-  snag.on('steps:status', ({ count, paused, ready, last, msg }) => {
+  $('pause').onclick = () => kadraj.send('steps:pause');
+  $('done').onclick = () => kadraj.send('steps:finish');
+  $('cancel').onclick = () => kadraj.send('steps:cancel');
+  kadraj.on('steps:status', ({ count, paused, ready, last, msg }) => {
     $('h').textContent = !ready ? 'Bekleyin, hazırlanıyor…' : count ? `${count} adım kaydedildi` : 'Adım kaydı';
     $('msg').textContent = msg || (last ? `Son adım: ${last}` : 'Tıklamaya başlayın');
     $('pause').textContent = paused ? 'Devam et' : 'Duraklat';

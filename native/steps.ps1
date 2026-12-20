@@ -1,13 +1,13 @@
-# Snagthat Step Capture helper.
+# Kadraj Step Capture helper.
 # Watches global mouse clicks; on each button press it immediately grabs the monitor under the cursor
 # (before the clicked app redraws), then describes what was clicked with UI Automation.
-# Writes one JSON line per click to stdout. Output folder: $env:SNAG_STEPDIR. Stop by killing the process.
+# Writes one JSON line per click to stdout. Output folder: $env:KADRAJ_STEPDIR. Stop by killing the process.
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $src = @"
 using System; using System.Text; using System.Threading; using System.Drawing; using System.Collections.Concurrent; using System.Runtime.InteropServices;
-public class SnagClick { public string Btn; public int X, Y, T; public Rectangle Mon; public Bitmap Shot; public IntPtr Root; public SnagSteps.RECT Win; }
-public static class SnagSteps {
+public class KadrajClick { public string Btn; public int X, Y, T; public Rectangle Mon; public Bitmap Shot; public IntPtr Root; public KadrajSteps.RECT Win; }
+public static class KadrajSteps {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -22,12 +22,12 @@ public static class SnagSteps {
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
   public static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
   // Clicks are grabbed on their own thread and queued, so none is lost while a previous one is being described.
-  public static ConcurrentQueue<SnagClick> Queue = new ConcurrentQueue<SnagClick>();
+  public static ConcurrentQueue<KadrajClick> Queue = new ConcurrentQueue<KadrajClick>();
   public static volatile bool Stopping = false;
   public static volatile bool Stopped = false;
   static void Grab(string btn) {
     try {
-      SnagClick c = new SnagClick(); c.Btn = btn; c.T = Environment.TickCount;
+      KadrajClick c = new KadrajClick(); c.Btn = btn; c.T = Environment.TickCount;
       POINT p; GetCursorPos(out p); c.X = p.X; c.Y = p.Y;
       c.Mon = System.Windows.Forms.Screen.FromPoint(new Point(p.X, p.Y)).Bounds;
       c.Shot = new Bitmap(c.Mon.Width, c.Mon.Height);
@@ -56,25 +56,25 @@ public static class SnagSteps {
 }
 "@
 Add-Type -TypeDefinition $src -ReferencedAssemblies System.Drawing, System.Windows.Forms, System.Core
-try { [SnagSteps]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch { [SnagSteps]::SetProcessDPIAware() | Out-Null }
+try { [KadrajSteps]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch { [KadrajSteps]::SetProcessDPIAware() | Out-Null }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $uia = $true
 try { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase } catch { $uia = $false }
 
-$dir = $env:SNAG_STEPDIR
+$dir = $env:KADRAJ_STEPDIR
 $n = 0
 
 function Describe-Click($c) {
   $t0 = [Environment]::TickCount
-  $p = New-Object SnagSteps+POINT
+  $p = New-Object KadrajSteps+POINT
   $p.X = $c.X; $p.Y = $c.Y
   $b = $c.Mon; $r = $c.Win; $root = $c.Root; $bmp = $c.Shot; $btn = $c.Btn
   $script:n++
   $file = Join-Path $dir ('step_{0:D3}.png' -f $script:n)
   $procId = [uint32]0
-  [SnagSteps]::GetWindowThreadProcessId($root, [ref]$procId) | Out-Null
+  [KadrajSteps]::GetWindowThreadProcessId($root, [ref]$procId) | Out-Null
   $sb = New-Object System.Text.StringBuilder 512
-  [SnagSteps]::GetWindowText($root, $sb, 512) | Out-Null
+  [KadrajSteps]::GetWindowText($root, $sb, 512) | Out-Null
   $appName = ''
   try { $appName = (Get-Process -Id $procId -ErrorAction Stop).MainModule.FileVersionInfo.FileDescription } catch { }
   $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -122,11 +122,11 @@ function Describe-Click($c) {
 
 # load UI Automation up front so the first click is described quickly
 if ($uia) { try { [void][System.Windows.Automation.AutomationElement]::RootElement.Current.Name } catch { } }
-[SnagSteps]::Start()
+[KadrajSteps]::Start()
 [Console]::Out.WriteLine('{"ready":true}')
 $c = $null
 while ($true) {
-  if ([SnagSteps]::Queue.TryDequeue([ref]$c)) { Describe-Click $c }
-  elseif ([SnagSteps]::Stopped -and [SnagSteps]::Queue.IsEmpty) { break }
+  if ([KadrajSteps]::Queue.TryDequeue([ref]$c)) { Describe-Click $c }
+  elseif ([KadrajSteps]::Stopped -and [KadrajSteps]::Queue.IsEmpty) { break }
   else { Start-Sleep -Milliseconds 15 }
 }

@@ -1,4 +1,4 @@
-/* Snagthat annotation editor: object-based, non-destructive, autosaving. */
+/* Kadraj annotation editor: object-based, non-destructive, autosaving. */
 (function () {
   const cv = document.getElementById('cv');
   const ctx = cv.getContext('2d');
@@ -23,7 +23,7 @@
     blur: { width: 4 },
   };
   let styles;
-  try { styles = { ...DEFAULT_STYLES, ...JSON.parse(localStorage.getItem('snag.styles') || '{}') }; } catch { styles = { ...DEFAULT_STYLES }; }
+  try { styles = { ...DEFAULT_STYLES, ...JSON.parse(localStorage.getItem('kadraj.styles') || '{}') }; } catch { styles = { ...DEFAULT_STYLES }; }
 
   const S = {
     img: null, path: null, objects: [], crop: null, scale: 1, tool: 'arrow', sel: null,
@@ -369,7 +369,7 @@
     clearTimeout(S.saveT); S.saveT = null;
     if (!S.path || !S.img) return;
     const p = S.path;
-    S.saving = snag.invoke('doc:save', { path: p, dataURL: exportDataURL(), state: { objects: S.objects, crop: S.crop } });
+    S.saving = kadraj.invoke('doc:save', { path: p, dataURL: exportDataURL(), state: { objects: S.objects, crop: S.crop } });
     await S.saving;
     S.saving = null;
     emit('saved', p);
@@ -583,7 +583,7 @@
     const o = S.sel && S.objects.includes(S.sel) ? S.sel : null;
     const tool = o ? typeToTool(o) : S.tool;
     if (styles[tool]) styles[tool] = { ...styles[tool], [key]: val };
-    localStorage.setItem('snag.styles', JSON.stringify(styles));
+    localStorage.setItem('kadraj.styles', JSON.stringify(styles));
     if (!o) return;
     if (Date.now() - S.lastPropT > 800) pushUndo();
     S.lastPropT = Date.now();
@@ -597,7 +597,7 @@
     on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); },
     async open(path) {
       await flushSave();
-      const d = await snag.invoke('doc:load', path);
+      const d = await kadraj.invoke('doc:load', path);
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = d.dataUrl; });
       S.img = img; S.path = path;

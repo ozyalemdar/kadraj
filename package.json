@@ -1,13 +1,13 @@
 {
-  "name": "snagthat",
-  "productName": "Snagthat",
-  "version": "1.0.1",
+  "name": "kadraj",
+  "productName": "Kadraj",
+  "version": "2.0.0",
   "description": "Ekran görüntüsü yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran kaydı masaüstü uygulaması",
   "author": "ozyalemdar",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ozyalemdar/snagthat.git"
+    "url": "https://github.com/ozyalemdar/kadraj.git"
   },
   "main": "main.js",
   "scripts": {
@@ -18,9 +18,9 @@
     "release": "node scripts/release.js"
   },
   "build": {
-    "appId": "com.snagthat.app",
-    "productName": "Snagthat",
-    "artifactName": "Snagthat-Setup-${version}.${ext}",
+    "appId": "com.kadraj.app",
+    "productName": "Kadraj",
+    "artifactName": "Kadraj-Setup-${version}.${ext}",
     "directories": {
       "output": "dist"
     },
@@ -43,7 +43,7 @@
       "perMachine": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Snagthat",
+      "shortcutName": "Kadraj",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false
     },
@@ -51,7 +51,7 @@
       {
         "provider": "github",
         "owner": "ozyalemdar",
-        "repo": "snagthat",
+        "repo": "kadraj",
         "releaseType": "release"
       }
     ]
