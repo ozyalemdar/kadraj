@@ -21,7 +21,18 @@ if (bump) {
 const { version } = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
 const token = execSync('gh auth token', { encoding: 'utf8' }).trim();
 execSync('node scripts/test-stitch.js', { cwd: root, stdio: 'inherit' });
-execSync('npx electron-builder --win nsis --publish always', {
+const publish = () => execSync('npx electron-builder --win nsis --publish always', {
   cwd: root, stdio: 'inherit', env: { ...process.env, GH_TOKEN: token },
 });
+try {
+  publish();
+} catch {
+  // uploads of the ~100 MB installer occasionally fail half-way; already uploaded files are overwritten
+  console.log('\nPublish failed, retrying once…');
+  publish();
+}
+const assets = execSync(`gh release view v${version} --json assets --jq "[.assets[].name] | join(\\",\\")"`, { cwd: root, encoding: 'utf8' }).trim();
+for (const need of ['latest.yml', `Snagthat-Setup-${version}.exe`]) {
+  if (!assets.split(',').includes(need)) throw new Error(`Release is missing ${need} (has: ${assets})`);
+}
 console.log(`\nPublished Snagthat ${version}: https://github.com/ozyalemdar/snagthat/releases/tag/v${version}`);

@@ -94,6 +94,16 @@ function setupUpdater() {
   try { ({ autoUpdater } = require('electron-updater')); } catch { return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  // keep a small log so a failing update on another PC can be diagnosed (userData\update.log)
+  const logFile = path.join(app.getPath('userData'), 'update.log');
+  const log = (lvl) => (m) => {
+    try {
+      if (fs.existsSync(logFile) && fs.statSync(logFile).size > 512 * 1024) fs.renameSync(logFile, `${logFile}.old`);
+      fs.appendFileSync(logFile, `${new Date().toISOString()} ${lvl} ${typeof m === 'string' ? m : JSON.stringify(m)}\n`);
+    } catch { /* ignore */ }
+  };
+  autoUpdater.logger = { info: log('INFO'), warn: log('WARN'), error: log('ERROR'), debug: () => {} };
+  log('INFO')(`Snagthat ${app.getVersion()} started`);
   autoUpdater.on('update-available', (info) => { updateState = { status: 'downloading', version: info.version, percent: 0 }; notifyUpdate(); });
   autoUpdater.on('download-progress', (p) => { updateState = { ...updateState, status: 'downloading', percent: Math.round(p.percent) }; notifyUpdate(); });
   autoUpdater.on('update-not-available', () => {
