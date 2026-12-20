@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Geniş test tablosu</title>
+<style>
+  body { margin: 0; font: 15px/1.5 "Segoe UI", sans-serif; color: #222; background: #fff; }
+  table { border-collapse: separate; border-spacing: 0; }
+  th, td { border-right: 1px solid #ddd; border-bottom: 1px solid #ddd; padding: 8px 12px; white-space: nowrap; }
+  th { background: #eef1f7; }
+  tr > :first-child { position: sticky; left: 0; background: #1f2a44; color: #fff; }
+</style>
+</head>
+<body>
+<table id="t"></table>
+<script>
+  const words = 'güvenlik saha rüzgar türbin bakım ekip kontrol rapor bulgu aksiyon risk eğitim denetim yönetim ölçüm'.split(' ');
+  const rows = [];
+  for (let r = 0; r < 14; r++) {
+    let h = r ? `<td>Satır ${r}</td>` : '<th>Sabit sütun</th>';
+    for (let c = 1; c <= 40; c++) h += r ? `<td>${words[(r * 5 + c * 7) % words.length]} ${(r * c * 13) % 997}</td>` : `<th>Sütun ${c}${c === 40 ? ' SON ✓' : ''}</th>`;
+    rows.push(`<tr>${h}</tr>`);
+  }
+  document.getElementById('t').innerHTML = rows.join('');
+</script>
+</body>
+</html>

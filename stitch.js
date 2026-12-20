@@ -5,7 +5,34 @@
  * row agreement wins and only the newly revealed rows are appended. Sticky headers (identical
  * rows at the top) are ignored while matching and sticky footers (identical rows at the bottom)
  * are kept out of the middle of the result and added once at the end.
+ * Sideways captures use the same code: frames are turned so that the scroll direction points down,
+ * and compose() turns the result back.
  */
+
+// dir 'right' swaps rows and columns; 'left' also reverses the column order. unturn() undoes it.
+function pixels(buf) {
+  return buf.byteOffset % 4 ? new Uint32Array(new Uint8Array(buf).buffer) : new Uint32Array(buf.buffer, buf.byteOffset, buf.byteLength >> 2);
+}
+function turn(f, dir) {
+  if (dir === 'down') return f;
+  const { w, h } = f;
+  const src = pixels(f.buf), out = new Uint32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) out[(dir === 'left' ? w - 1 - x : x) * h + y] = src[row + x];
+  }
+  return { buf: Buffer.from(out.buffer), w: h, h: w };
+}
+function unturn(f, dir) {
+  if (dir === 'down') return f;
+  const { w, h } = f;
+  const src = pixels(f.buf), out = new Uint32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const x2 = dir === 'left' ? h - 1 - y : y, row = y * w;
+    for (let x = 0; x < w; x++) out[x * h + x2] = src[row + x];
+  }
+  return { buf: Buffer.from(out.buffer), w: h, h: w };
+}
 
 function rowSigs(f, x0, x1) {
   const { buf, w, h } = f;
@@ -27,9 +54,11 @@ function rowSigs(f, x0, x1) {
 
 class Stitcher {
   constructor(first, opts = {}) {
+    this.dir = opts.dir || 'down';
+    first = turn(first, this.dir);
     this.w = first.w;
     this.h = first.h;
-    const sb = Math.max(18, Math.round(this.w * 0.03)); // ignore a likely scrollbar on the right
+    const sb = Math.min(this.w >> 2, Math.max(opts.scrollbar || 18, Math.round(this.w * 0.03))); // ignore a likely scrollbar
     this.x0 = Math.min(4, Math.floor(this.w / 4));
     this.x1 = Math.max(this.x0 + 2, this.w - sb);
     this.minScore = opts.minScore || 0.75;
@@ -52,6 +81,7 @@ class Stitcher {
   }
 
   add(frame) {
+    frame = turn(frame, this.dir);
     if (frame.w !== this.w || frame.h !== this.h) return { status: 'size' };
     const A = this.prevSig;
     const B = rowSigs(frame, this.x0, this.x1);
@@ -116,6 +146,10 @@ class Stitcher {
   }
 
   compose() {
+    return unturn(this.join(), this.dir);
+  }
+
+  join() {
     const { w } = this;
     const footer = this.footer || 0;
     const total = this.height + footer;
@@ -141,4 +175,4 @@ class Stitcher {
   }
 }
 
-module.exports = { Stitcher, rowSigs };
+module.exports = { Stitcher, rowSigs, turn, unturn };

@@ -352,6 +352,7 @@ public static class SnagInput {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint f, UIntPtr e);
 }
 "@
 Add-Type -TypeDefinition $src
@@ -364,6 +365,17 @@ while ($true) {
   if ($p[0] -eq 'w') {
     [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
     [SnagInput]::mouse_event(0x0800, 0, 0, [int]$p[3], [UIntPtr]::Zero)
+  } elseif ($p[0] -eq 'h') {
+    [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
+    [SnagInput]::mouse_event(0x1000, 0, 0, [int]$p[3], [UIntPtr]::Zero)
+  } elseif ($p[0] -eq 's') {
+    # Shift+wheel, for programs that ignore the horizontal wheel
+    [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
+    [SnagInput]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero)
+    try {
+      [SnagInput]::mouse_event(0x0800, 0, 0, [int]$p[3], [UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 60
+    } finally { [SnagInput]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
   } elseif ($p[0] -eq 'c') {
     # self-test only: click (L/R) at a screen point
     [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
@@ -384,15 +396,24 @@ while ($true) {
   });
   return inputProc;
 }
-// delta follows Windows convention: negative scrolls down; 120 = one notch (fractions allowed)
-function sendWheel(abs, delta) {
+// amount > 0 moves further in the capture direction, < 0 goes back; 120 = one notch (fractions allowed)
+function sendWheel(s, amount) {
+  const { abs, dir } = s;
   const p = ensureInputHelper();
   if (p.exitCode !== null) return;
   const pt = screen.dipToScreenPoint({ x: Math.round(abs.x + abs.width / 2), y: Math.round(abs.y + abs.height / 2) });
-  p.stdin.write(`w ${pt.x} ${pt.y} ${Math.round(delta)}\n`);
+  // Windows: the vertical wheel is negative downwards, the horizontal one is positive to the right
+  const n = Math.round(amount);
+  const [cmd, delta] = dir === 'down' ? ['w', -n] : s.shiftWheel ? ['s', dir === 'right' ? -n : n] : ['h', dir === 'right' ? n : -n];
+  p.stdin.write(`${cmd} ${pt.x} ${pt.y} ${delta}\n`);
 }
 
 let sc = null;
+const SCROLL_DIRS = {
+  down: { key: 'Down', to: 'aşağı', back: 'yukarı', limit: 'En fazla yüksekliğe ulaşıldı' },
+  right: { key: 'Right', to: 'sağa', back: 'sola', limit: 'En fazla genişliğe ulaşıldı' },
+  left: { key: 'Left', to: 'sola', back: 'sağa', limit: 'En fazla genişliğe ulaşıldı' },
+};
 async function grabRegion(shot, r) {
   const d = shot.display;
   const pw = Math.round(d.size.width * d.scaleFactor), ph = Math.round(d.size.height * d.scaleFactor);
@@ -411,29 +432,56 @@ async function grabRegion(shot, r) {
 function scrollStatus(msg) {
   if (!sc || sc.barWin.isDestroyed()) return;
   sc.barWin.webContents.send('scroll:status', {
-    height: sc.stitcher ? sc.stitcher.totalHeight : 0, auto: sc.auto, msg: msg || '',
+    height: sc.stitcher ? sc.stitcher.totalHeight : 0, auto: sc.auto, msg: msg || '', dir: sc.dir,
   });
 }
 async function startScrollCapture(shot, r, wasVisible) {
   const chrome = createRegionChrome(shot, r, 'scroll.html', 440, 56);
-  sc = { ...chrome, shot, r, wasVisible, auto: true, stitcher: null, stopped: false, unchanged: 0, nomatch: 0 };
+  chrome.barWin.setFocusable(false); // clicking the bar must not take the focus from the scrolled window
+  sc = { ...chrome, shot, r, wasVisible, dir: null, auto: true, stitcher: null, stopped: false, unchanged: 0, nomatch: 0, moved: false, shiftWheel: false };
   tray.setToolTip('Kadraj — kaydırmalı yakalama (Esc ile bitir)');
   try { globalShortcut.register('Escape', () => finishScroll()); } catch { /* ignore */ }
+  for (const [dir, d] of Object.entries(SCROLL_DIRS)) {
+    try { globalShortcut.register(d.key, () => beginScroll(dir)); } catch { /* ignore */ }
+  }
   ensureInputHelper();
-  await sleep(500);
-  if (!sc) return;
+}
+function releaseScrollKeys() {
+  for (const d of Object.values(SCROLL_DIRS)) globalShortcut.unregister(d.key);
+}
+function newStitcher(s, frame) {
   const { Stitcher } = require('./stitch');
-  sc.stitcher = new Stitcher(await grabRegion(shot, r));
-  scrollStatus('Sayfa otomatik kaydırılıyor… isterseniz kendiniz de kaydırabilirsiniz');
+  return new Stitcher(frame, { dir: s.dir, scrollbar: Math.round(18 * s.shot.display.scaleFactor) });
+}
+// the user picked a direction: take the first frame and start scrolling
+async function beginScroll(dir) {
+  const s = sc;
+  if (!s || s.dir || !Object.hasOwn(SCROLL_DIRS, dir)) return;
+  s.dir = dir;
+  releaseScrollKeys();
+  scrollStatus('Hazırlanıyor…');
+  await sleep(300);
+  if (sc !== s || s.stopped) return;
+  const first = await grabRegion(s.shot, s.r);
+  if (sc !== s || s.stopped) return;
+  s.stitcher = newStitcher(s, first);
+  scrollStatus(`Otomatik ${SCROLL_DIRS[dir].to} kaydırılıyor…`);
   await inputProc.ready;
-  scrollLoop();
+  if (sc === s && !s.stopped) scrollLoop();
 }
 async function scrollLoop() {
   const s = sc;
+  const D = SCROLL_DIRS[s.dir];
+  const sideways = s.dir !== 'down';
+  // nothing has moved sideways yet: hand over to the user instead of saving a plain screenshot
+  const giveUp = () => {
+    s.auto = false; s.unchanged = 0; s.nomatch = 0;
+    scrollStatus(`Bu alan ${D.to} kaymıyor, elle deneyin`);
+  };
   s.step = 120;        // current wheel delta (adapts to how far the page moves per step)
   s.lastDelta = 0;
   while (sc === s && !s.stopped) {
-    if (s.auto) { s.lastDelta = s.step; sendWheel(s.abs, -s.step); } else s.lastDelta = 0;
+    if (s.auto) { s.lastDelta = s.step; sendWheel(s, s.step); } else s.lastDelta = 0;
     await sleep(s.auto ? 450 : 250);
     if (sc !== s || s.stopped) return;
     let res;
@@ -444,31 +492,43 @@ async function scrollLoop() {
 
     const H = s.stitcher.h;
     if (res.status === 'same') {
-      if (s.auto && ++s.unchanged >= 3) { scrollStatus('Sayfanın sonuna ulaşıldı'); finishScroll(); return; }
+      if (s.auto && ++s.unchanged >= 3) {
+        if (sideways && !s.moved) {
+          if (s.shiftWheel) giveUp(); else { s.shiftWheel = true; s.unchanged = 0; }
+        } else { scrollStatus('Sayfanın sonuna ulaşıldı'); finishScroll(); return; }
+      }
     } else s.unchanged = 0;
 
     if (res.status === 'nomatch') {
       if (s.auto && s.lastDelta) {
         // overshot: go back the same amount, halve the step and let the next round retry
-        sendWheel(s.abs, s.lastDelta);
+        sendWheel(s, -s.lastDelta);
         s.step = Math.max(15, Math.round(s.step / 2));
         await sleep(450);
         if (sc !== s || s.stopped) return;
-        try { res = s.stitcher.add(await grabRegion(s.shot, s.r)); } catch { res = { status: 'error' }; }
+        try {
+          frame = await grabRegion(s.shot, s.r);
+          res = s.stitcher.add(frame);
+          // still at the start and nothing fits: the first frame was bad (e.g. the screen was waking up)
+          if (res.status === 'nomatch' && !s.moved) s.stitcher = newStitcher(s, frame);
+        } catch { res = { status: 'error' }; }
         if (process.env.SNAG_SELFTEST) s.log.push({ ...res, step: -s.lastDelta, retry: true });
-        if (res.status !== 'added') scrollStatus('Eşleşme aranıyor…');
+        if (sc !== s || s.stopped) return;
+        if (res.status === 'nomatch' && sideways && !s.moved && ++s.nomatch >= 4) giveUp();
+        else if (res.status !== 'added') scrollStatus('Eşleşme aranıyor…');
       } else {
-        scrollStatus('Hızlı kaydırıldı — biraz yukarı kaydırın, eşleşince devam eder');
+        scrollStatus(`Çok hızlı — biraz ${D.back} geri kaydırın`);
       }
     }
     if (res.status === 'added') {
+      s.moved = true;
       if (s.auto && s.lastDelta > 0) {
         if (res.dy < H * 0.25) s.step = Math.min(720, Math.round(s.step * 1.5));
         else if (res.dy > H * 0.6) s.step = Math.max(15, Math.round(s.step * 0.7));
       }
       scrollStatus(s.auto ? 'Kaydırılıyor…' : 'Kaydırmaya devam edin, bitince "Bitti"ye basın');
     }
-    if (s.stitcher.totalHeight >= MAX_SCROLL_HEIGHT) { scrollStatus('En fazla yüksekliğe ulaşıldı'); finishScroll(); return; }
+    if (s.stitcher.totalHeight >= MAX_SCROLL_HEIGHT) { scrollStatus(D.limit); finishScroll(); return; }
   }
 }function endScroll() {
   if (!sc) return null;
@@ -477,6 +537,7 @@ async function scrollLoop() {
   sc = null;
   destroyChrome(s);
   globalShortcut.unregister('Escape');
+  if (!s.dir) releaseScrollKeys();
   tray.setToolTip('Kadraj');
   return s;
 }
@@ -904,11 +965,12 @@ function setupIpc() {
 
   // scrolling capture
   ipcMain.on('scroll:toggleAuto', () => {
-    if (!sc) return;
+    if (!sc || !sc.dir) return;
     sc.auto = !sc.auto;
     sc.unchanged = 0;
     scrollStatus(sc.auto ? 'Otomatik kaydırma açık' : 'Elle kaydırın, bitince "Bitti"ye basın');
   });
+  ipcMain.on('scroll:dir', (e, dir) => beginScroll(String(dir)));
   ipcMain.on('scroll:finish', () => finishScroll());
   ipcMain.on('steps:pause', () => {
     if (!stepRec) return;
@@ -1225,17 +1287,20 @@ async function runFeatureTest(outDir) {
   app.exit(0);
 }
 
-/* Developer self-test for scrolling capture on a real long page with a sticky header. */
+/* Developer self-test for scrolling capture on a real long page with a sticky header, or with
+   SNAG_SCROLL_DIR=right|left on a wide table with a frozen column. */
 async function runScrollTest(outDir) {
+  const dir = process.env.SNAG_SCROLL_DIR || 'down';
   fs.mkdirSync(outDir, { recursive: true });
   await sleep(1500);
   mainWin.hide();
-  const page = new BrowserWindow({ x: 120, y: 60, width: 900, height: 640, show: true, autoHideMenuBar: true });
+  const page = new BrowserWindow({ x: 120, y: 60, width: 900, height: 640, show: true, alwaysOnTop: true, autoHideMenuBar: true });
   page.removeMenu();
-  await page.loadFile(path.join(ROOT, 'scripts', 'longpage.html'));
+  await page.loadFile(path.join(ROOT, 'scripts', dir === 'down' ? 'longpage.html' : 'widepage.html'));
   page.focus();
   await sleep(1200);
-  const info = await page.webContents.executeJavaScript('({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, dpr: devicePixelRatio })');
+  const info = await page.webContents.executeJavaScript('({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sw: document.documentElement.scrollWidth, dpr: devicePixelRatio })');
+  if (dir === 'left') await page.webContents.executeJavaScript('scrollTo(document.documentElement.scrollWidth, 0)');
   const cb = page.getContentBounds();
   const d = screen.getDisplayMatching(cb);
   const before = new Set(fs.readdirSync(CAPTURE_DIR));
@@ -1252,10 +1317,15 @@ async function runScrollTest(outDir) {
   }
   ow.sendInputEvent({ type: 'mouseUp', x: b[0], y: b[1], button: 'left', clickCount: 1 });
   const t0 = Date.now();
+  await sleep(1500);
+  if (sc) {
+    fs.writeFileSync(path.join(outDir, 'scroll-choose.png'), (await sc.barWin.webContents.capturePage()).toPNG());
+    await sc.barWin.webContents.executeJavaScript(`document.querySelector('[data-dir=${dir}]').click()`);
+  }
   await sleep(3000);
   if (sc) fs.writeFileSync(path.join(outDir, 'scroll-bar.png'), (await sc.barWin.webContents.capturePage()).toPNG());
   let lastSc = sc;
-  while ((sc || busy) && Date.now() - t0 < 120000) { if (sc) lastSc = sc; await sleep(300); }
+  while ((sc || busy) && Date.now() - t0 < (dir === 'down' ? 120000 : 35000)) { if (sc) lastSc = sc; await sleep(300); }
   fs.writeFileSync(path.join(outDir, 'scroll-log.json'), JSON.stringify((lastSc && lastSc.log) || []));
   await sleep(1500);
   const added = fs.readdirSync(CAPTURE_DIR).filter((f) => !before.has(f) && f.endsWith('.png'));
@@ -1264,6 +1334,8 @@ async function runScrollTest(outDir) {
     const img = nativeImage.createFromPath(path.join(CAPTURE_DIR, added[0]));
     result.size = img.getSize();
     result.expectedHeight = Math.round((info.sh - 4) * d.scaleFactor);
+    result.expectedWidth = Math.round((info.sw - 4) * d.scaleFactor);
+    fs.copyFileSync(path.join(CAPTURE_DIR, added[0]), path.join(outDir, 'scroll-full.png'));
     const sz = img.getSize();
     const parts = 4, ph = Math.ceil(sz.height / parts);
     for (let i = 0; i < parts; i++) {

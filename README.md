@@ -16,7 +16,7 @@ Windows için ekran yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran 
 |---|---|
 | `PrtSc` / `Ctrl+Shift+X` | Bölge yakala |
 | `Ctrl+Shift+F` | Tam ekran yakala |
-| `Ctrl+Alt+S` | Kaydırmalı yakala (tekrar basınca biter) |
+| `Ctrl+Alt+S` | Kaydırmalı yakala: alanı seçin, sonra yönü (sola, aşağı, sağa); tekrar basınca biter |
 | `Ctrl+Shift+R` | Video kaydı başlat / durdur |
 | `Ctrl+Shift+G` | Adım kaydı başlat / bitir |
 

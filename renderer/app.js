@@ -68,7 +68,7 @@ function buildTopbar() {
   const caps = [
     ['image', 'region', 'Bölge', 'Bölge yakala (PrtSc / Ctrl+Shift+X)', 'primary'],
     ['fullscreen', 'fullscreen', 'Tam ekran', 'Tam ekran yakala (Ctrl+Shift+F)'],
-    ['scroll', 'scroll', 'Kaydırmalı', 'Uzun sayfayı kaydırarak tek görüntüde yakala (Ctrl+Alt+S)'],
+    ['scroll', 'scroll', 'Kaydırmalı', 'Uzun sayfayı ya da geniş tabloyu kaydırarak tek görüntüde yakala (Ctrl+Alt+S)'],
     ['window', 'window', 'Pencere', 'Bir pencereyi yakala'],
     ['delay', 'delay', 'Gecikmeli', 'Gecikmeli bölge yakalama (menüleri açmak için)'],
     ['steps', 'steps', 'Adımlar', 'Adım adım kılavuz: tıkladığınız her adımı otomatik kaydeder (Ctrl+Shift+G)'],

@@ -21,21 +21,33 @@
   #auto.on { background: rgba(255, 90, 54, .2); color: #ff8a66; }
   #done { background: linear-gradient(135deg, #ff5a36, #ff2d6f); }
   #cancel { padding: 0 10px; }
+  .dirs { display: flex; gap: 8px; }
+  .dirs button { display: flex; align-items: center; gap: 6px; }
+  .dirs button:hover { background: linear-gradient(135deg, #ff5a36, #ff2d6f); }
+  .dirs svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .choosing .run, .bar:not(.choosing) .dirs { display: none; }
 </style>
 </head>
 <body>
-<div class="bar">
-  <div class="txt"><span id="h">Hazırlanıyor…</span><span id="msg"></span></div>
-  <button id="auto" class="on" title="Otomatik kaydırmayı aç/kapat">Oto-kaydır</button>
-  <button id="done" title="Bitir ve birleştir (Esc)">Bitti</button>
+<div class="bar choosing" id="bar">
+  <div class="txt"><span id="h">Yön seçin</span><span id="msg">ya da ok tuşuna basın</span></div>
+  <div class="dirs">
+    <button data-dir="left" title="Sola doğru kaydırarak yakala (←)"><svg viewBox="0 0 24 24"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>Sola</button>
+    <button data-dir="down" title="Aşağı doğru kaydırarak yakala (↓)"><svg viewBox="0 0 24 24"><path d="M12 4v16M5 13l7 7 7-7"/></svg>Aşağı</button>
+    <button data-dir="right" title="Sağa doğru kaydırarak yakala (→)"><svg viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></svg>Sağa</button>
+  </div>
+  <button id="auto" class="run on" title="Otomatik kaydırmayı aç/kapat">Oto-kaydır</button>
+  <button id="done" class="run" title="Bitir ve birleştir (Esc)">Bitti</button>
   <button id="cancel" title="İptal">✕</button>
 </div>
 <script>
   const $ = (id) => document.getElementById(id);
+  for (const b of document.querySelectorAll('[data-dir]')) b.onclick = () => snag.send('scroll:dir', b.dataset.dir);
   $('auto').onclick = () => snag.send('scroll:toggleAuto');
   $('done').onclick = () => snag.send('scroll:finish');
   $('cancel').onclick = () => snag.send('scroll:cancel');
-  snag.on('scroll:status', ({ height, auto, msg }) => {
+  snag.on('scroll:status', ({ height, auto, msg, dir }) => {
+    $('bar').classList.toggle('choosing', !dir);
     $('h').textContent = `${height.toLocaleString('tr-TR')} px yakalandı`;
     $('msg').textContent = msg;
     $('auto').classList.toggle('on', auto);
