@@ -21,6 +21,7 @@
     highlight: { color: '#ffe600' },
     pen: { color: '#ff3b30', width: 4, shadow: false },
     blur: { width: 4 },
+    smart: {},
   };
   let styles;
   try { styles = { ...DEFAULT_STYLES, ...JSON.parse(localStorage.getItem('snag.styles') || '{}') }; } catch { styles = { ...DEFAULT_STYLES }; }
@@ -28,6 +29,7 @@
   const S = {
     img: null, path: null, objects: [], crop: null, scale: 1, tool: 'arrow', sel: null,
     undo: [], redo: [], drag: null, editing: null, saveT: null, saving: null, lastPropT: 0, raf: false,
+    boxes: null, boxKey: null, hover: null,
   };
   const handlers = {};
   const emit = (ev, ...a) => (handlers[ev] || []).forEach((f) => f(...a));
@@ -96,9 +98,110 @@
     return p.x >= b.x - 2 && p.x <= b.x + b.w + 2 && p.y >= b.y - 2 && p.y <= b.y + b.h + 2;
   }
   function hitTest(p) {
-    for (let i = S.objects.length - 1; i >= 0; i--) if (hit(S.objects[i], p)) return S.objects[i];
+    for (let i = S.objects.length - 1; i >= 0; i--) if (S.objects[i].type !== 'cut' && hit(S.objects[i], p)) return S.objects[i];
+    return hitCut(p);
+  }
+
+  /* ---------- Smart Move ----------
+     A 'cut' lifts the area sx,sy,w,h off the picture and shows it at x,y. Cuts are applied in order under all
+     annotations, each one working on the result of the previous ones. A cut with `from` is a copy: it leaves no hole. */
+  const base = document.createElement('canvas');
+  const bctx = base.getContext('2d', { willReadFrequently: true });
+  let lifted = new Map();
+  let baseKey = null;
+  const cuts = () => S.objects.filter((o) => o.type === 'cut');
+  const srcRect = (o) => ({ x: o.sx, y: o.sy, w: o.w, h: o.h });
+  const moved = (o) => !!(o.gone || o.from || Math.round(o.x) !== o.sx || Math.round(o.y) !== o.sy);
+  function toCanvas(px, w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').putImageData(new ImageData(px, w, h), 0, 0);
+    return c;
+  }
+  // the picture with all moves applied; annotations (and blur) are drawn on top of this
+  function baseImage() {
+    const list = cuts();
+    if (!list.some(moved)) return S.img;
+    const key = JSON.stringify(list);
+    if (key === baseKey) return base;
+    const W = S.img.naturalWidth, H = S.img.naturalHeight;
+    if (base.width !== W || base.height !== H) { base.width = W; base.height = H; }
+    bctx.clearRect(0, 0, W, H);
+    bctx.drawImage(S.img, 0, 0);
+    const keep = new Map(), byId = {};
+    let before = '';
+    for (const o of list) {
+      let l;
+      if (o.from) l = byId[o.from];
+      else {
+        const kk = `${before}|${o.sx},${o.sy},${o.w},${o.h}`;
+        l = lifted.get(kk);
+        if (!l) {
+          const r = Elements.lift(bctx.getImageData(o.sx - 1, o.sy - 1, o.w + 2, o.h + 2));
+          l = { piece: toCanvas(r.piece, r.w, r.h), patch: toCanvas(r.patch, r.w, r.h) };
+        }
+        keep.set(kk, l);
+        byId[o.id] = l;
+        if (moved(o)) bctx.drawImage(l.patch, o.sx, o.sy);
+      }
+      if (l && moved(o) && !o.gone) bctx.drawImage(l.piece, Math.round(o.x), Math.round(o.y));
+      if (moved(o)) before += JSON.stringify(o);
+    }
+    lifted = keep;
+    baseKey = key;
+    return base;
+  }
+  function hitCut(p) {
+    const list = cuts();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const o = list[i];
+      if (!o.gone && Elements.inside(norm(o), p)) return o;
+      if (!o.from && moved(o) && Elements.inside(srcRect(o), p)) return null; // a hole: whatever was here moved along
+    }
     return null;
   }
+  // moving something out from under a blur would reveal it
+  const blurred = (r) => S.objects.some((o) => o.type === 'blur' && Elements.overlap(norm(o), r));
+  function locked(o) {
+    if (o.type !== 'cut' || !blurred(norm(o))) return false;
+    emit('notice', 'Bu öğenin üzerinde bulanıklaştırma var. Taşımak için önce onu kaldırın.');
+    return true;
+  }
+  function boxes() {
+    const img = baseImage();
+    const key = img === S.img ? 'img' : baseKey;
+    if (S.boxKey !== key) {
+      const W = S.img.naturalWidth, H = S.img.naturalHeight;
+      S.boxKey = key;
+      S.boxes = null;
+      if (W * H <= Elements.MAX_PIXELS) {
+        let g = bctx;
+        if (img === S.img) {
+          const c = document.createElement('canvas');
+          c.width = W; c.height = H;
+          g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(S.img, 0, 0);
+        }
+        S.boxes = Elements.detect(g.getImageData(0, 0, W, H), window.devicePixelRatio || 1);
+      }
+    }
+    return S.boxes;
+  }
+  // unmoved selections have no effect on the picture; do not let them pile up
+  const prune = () => {
+    const used = new Set(cuts().map((o) => o.from));
+    S.objects = S.objects.filter((o) => o.type !== 'cut' || moved(o) || used.has(o.id));
+  };
+  function addCut(r) {
+    const x = Math.max(0, Math.round(r.x)), y = Math.max(0, Math.round(r.y));
+    const w = Math.min(S.img.naturalWidth, Math.round(r.x + r.w)) - x, h = Math.min(S.img.naturalHeight, Math.round(r.y + r.h)) - y;
+    if (w < 3 || h < 3) return null;
+    if (blurred({ x, y, w, h })) { locked({ type: 'cut', x, y, w, h }); return null; }
+    const o = { type: 'cut', id: nextCut(), sx: x, sy: y, w, h, x, y };
+    S.objects.push(o); S.sel = o;
+    return o;
+  }
+  const nextCut = () => cuts().reduce((m, o) => Math.max(m, o.id), 0) + 1;
   function handles(o) {
     if (o.type === 'arrow' || o.type === 'line') return [{ id: 'p1', x: o.x1, y: o.y1 }, { id: 'p2', x: o.x2, y: o.y2 }];
     if (BOX.includes(o.type)) {
@@ -172,7 +275,7 @@
     const tw = Math.max(1, Math.ceil(r.w / block)), th = Math.max(1, Math.ceil(r.h / block));
     tmp.width = tw; tmp.height = th;
     tctx.imageSmoothingEnabled = true;
-    tctx.drawImage(S.img, r.x, r.y, r.w, r.h, 0, 0, tw, th);
+    tctx.drawImage(baseImage(), r.x, r.y, r.w, r.h, 0, 0, tw, th);
     g.imageSmoothingEnabled = false;
     g.drawImage(tmp, 0, 0, tw, th, r.x, r.y, r.w, r.h);
     g.imageSmoothingEnabled = true;
@@ -285,11 +388,19 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, c.w, c.h);
     ctx.translate(-c.x, -c.y);
-    ctx.drawImage(S.img, 0, 0);
+    ctx.drawImage(baseImage(), 0, 0);
     for (const o of S.objects) if (o !== S.editing) drawObj(ctx, o);
     if (S.drag && S.drag.temp) drawObj(ctx, S.drag.temp);
     if (!exporting) {
       if (S.sel && S.objects.includes(S.sel) && S.sel !== S.editing) drawSelection(S.sel);
+      const frame = S.drag && S.drag.type === 'area' ? cropRect(S.drag) : S.tool === 'smart' && !S.drag ? S.hover : null;
+      if (frame) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(62,166,255,.14)'; ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
+        ctx.strokeStyle = '#3ea6ff'; ctx.lineWidth = 1.5 / k();
+        ctx.strokeRect(frame.x, frame.y, frame.w, frame.h);
+        ctx.restore();
+      }
       if (S.drag && S.drag.type === 'crop') {
         const r = cropRect(S.drag);
         ctx.save();
@@ -345,7 +456,7 @@
   function restore(json) {
     const s = JSON.parse(json);
     const cropChanged = JSON.stringify(s.crop) !== JSON.stringify(S.crop);
-    S.objects = s.objects; S.crop = s.crop; S.sel = null;
+    S.objects = s.objects; S.crop = s.crop; S.sel = null; S.hover = null;
     if (cropChanged) { render(); fit(); }
     changed();
     emit('sel');
@@ -454,10 +565,26 @@
       const h = handleAt(S.sel, p);
       if (h) { S.drag = { type: 'handle', h, snap: snapshot(), moved: false }; return; }
     }
+    if (t === 'smart') {
+      const snap = snapshot();
+      prune();
+      S.hover = null;
+      let o = hitCut(p), isNew = false;
+      if (o && locked(o)) { S.sel = null; render(); emit('sel'); return; }
+      if (!o) {
+        const el = Elements.pick(boxes(), p, e.altKey);
+        if (!el) { S.sel = null; S.drag = { type: 'area', start: p, cur: p, snap }; render(); emit('sel'); return; }
+        o = addCut(el); isNew = true;
+      }
+      S.sel = o;
+      if (o) S.drag = { type: 'move', last: p, snap, moved: false, isNew };
+      render(); emit('sel');
+      return;
+    }
     if (t === 'select') {
       const o = hitTest(p);
       S.sel = o;
-      if (o) S.drag = { type: 'move', last: p, snap: snapshot(), moved: false };
+      if (o && !locked(o)) S.drag = { type: 'move', last: p, snap: snapshot(), moved: false };
       render(); emit('sel');
       return;
     }
@@ -488,6 +615,13 @@
     if (!S.img) return;
     const p = docPoint(e);
     const d = S.drag;
+    if (!d && S.tool === 'smart') {
+      const o = hitCut(p);
+      const el = o ? null : Elements.pick(boxes(), p, e.altKey);
+      cv.style.cursor = o || el ? 'move' : 'crosshair';
+      if (el !== S.hover) { S.hover = el; requestRender(); }
+      return;
+    }
     if (!d) {
       let cur = S.tool === 'select' ? 'default' : S.tool === 'text' || S.tool === 'callout' ? 'text' : 'crosshair';
       if (S.sel && S.objects.includes(S.sel) && handleAt(S.sel, p)) cur = 'nwse-resize';
@@ -515,7 +649,7 @@
       moveObj(S.sel, p.x - d.last.x, p.y - d.last.y); d.last = p; d.moved = true;
     } else if (d.type === 'handle') {
       applyHandle(S.sel, d.h, p); d.moved = true;
-    } else if (d.type === 'crop') {
+    } else if (d.type === 'crop' || d.type === 'area') {
       d.cur = p;
     }
     requestRender();
@@ -530,12 +664,18 @@
       if (isTiny(o)) { render(); return; }
       pushUndo(); S.objects.push(o); S.sel = o; changed(); emit('sel');
     } else if (d.type === 'move' || d.type === 'handle') {
-      if (d.moved) { S.undo.push(d.snap); S.redo = []; changed(); } else render();
+      if (S.sel && S.sel.type === 'cut') { S.sel.x = Math.round(S.sel.x); S.sel.y = Math.round(S.sel.y); }
+      if (d.moved || d.isNew) { S.undo.push(d.snap); S.redo = []; changed(); if (S.sel && S.sel.type === 'cut') emit('sel'); } else render();
+    } else if (d.type === 'area') {
+      const r = cropRect(d);
+      if (r.w > 4 && r.h > 4 && addCut(r)) { S.undo.push(d.snap); S.redo = []; changed(); emit('sel'); } else render();
     } else if (d.type === 'crop') {
       const r = cropRect(d);
       if (r.w > 4 && r.h > 4) { pushUndo(); S.crop = r; S.sel = null; render(); fit(); changed(); } else render();
     }
   });
+
+  cv.addEventListener('pointerleave', () => { if (S.hover) { S.hover = null; requestRender(); } });
 
   cv.addEventListener('dblclick', (e) => {
     if (!S.img) return;
@@ -554,6 +694,7 @@
   /* ---------- properties ---------- */
   function typeToTool(o) {
     if (o.type === 'text') return o.fill ? 'callout' : 'text';
+    if (o.type === 'cut') return 'smart';
     return o.type;
   }
   function propsInfo() {
@@ -572,6 +713,8 @@
         fill: has(['rect', 'ellipse', 'text', 'callout']),
         shadow: has(['arrow', 'line', 'rect', 'ellipse', 'text', 'callout', 'step', 'pen']),
         crop: kind === 'crop',
+        order: !!o && o.type !== 'cut',
+        putBack: !!o && o.type === 'cut' && !o.from && moved(o),
       },
       widthLabel: kind === 'blur' ? 'Pikselleştirme' : 'Kalınlık',
       fillLabel: kind === 'text' || kind === 'callout' ? 'Arka plan kutusu' : 'Yarı saydam dolgu',
@@ -604,6 +747,7 @@
       S.objects = (d.state && d.state.objects) || [];
       S.crop = (d.state && d.state.crop) || { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
       S.undo = []; S.redo = []; S.sel = null; S.editing = null; S.drag = null;
+      S.boxes = null; S.boxKey = null; S.hover = null; baseKey = null; lifted = new Map();
       render(); fit();
       emit('sel'); emit('change');
     },
@@ -617,6 +761,7 @@
     setTool(t) {
       if (S.editing) te.blur();
       S.tool = t;
+      S.hover = null;
       if (t !== 'select' && S.sel && typeToTool(S.sel) !== t) S.sel = null;
       render(); emit('sel');
     },
@@ -626,29 +771,40 @@
     exportDataURL,
     deleteSel() {
       if (!S.sel || !S.objects.includes(S.sel)) return;
-      pushUndo(); S.objects = S.objects.filter((o) => o !== S.sel); S.sel = null; changed(); emit('sel');
+      pushUndo();
+      // deleting a lifted element erases it from the picture
+      if (S.sel.type === 'cut') S.sel.gone = true;
+      else S.objects = S.objects.filter((o) => o !== S.sel);
+      S.sel = null; changed(); emit('sel');
+    },
+    putBack() {
+      const o = S.sel;
+      if (!o || o.type !== 'cut' || o.from || locked(o)) return;
+      pushUndo(); o.x = o.sx; o.y = o.sy; changed(); emit('sel');
     },
     duplicateSel() {
-      if (!S.sel || !S.objects.includes(S.sel)) return;
+      if (!S.sel || !S.objects.includes(S.sel) || locked(S.sel)) return;
       pushUndo();
       const c = JSON.parse(JSON.stringify(S.sel));
       moveObj(c, 20, 20);
       if (c.type === 'step') c.n = nextStep();
+      if (c.type === 'cut') { c.from = c.from || c.id; c.id = nextCut(); }
       S.objects.push(c); S.sel = c; changed(); emit('sel');
     },
     order(dir) {
       const o = S.sel;
-      if (!o || !S.objects.includes(o)) return;
+      if (!o || !S.objects.includes(o) || o.type === 'cut') return;
       pushUndo();
       S.objects = S.objects.filter((x) => x !== o);
       if (dir > 0) S.objects.push(o); else S.objects.unshift(o);
       changed();
     },
     nudge(dx, dy) {
-      if (!S.sel || !S.objects.includes(S.sel)) return;
+      if (!S.sel || !S.objects.includes(S.sel) || locked(S.sel)) return;
       if (Date.now() - S.lastPropT > 800) pushUndo();
       S.lastPropT = Date.now();
       moveObj(S.sel, dx, dy); changed();
+      if (S.sel.type === 'cut') emit('sel');
     },
     deselect() { S.sel = null; render(); emit('sel'); },
     // Smart Redact: add pixelation boxes (image pixel rects) as one undo step; skips areas already blurred
@@ -659,7 +815,8 @@
         return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0;
       };
       const existing = S.objects.filter((o) => o.type === 'blur').map(norm);
-      const add = rects.filter((r) => r.w > 2 && r.h > 2 && !existing.some((b) => ov(b, r) > 0.8));
+      // the scan reads the original picture: follow elements that were moved since
+      const add = Elements.follow(rects, cuts().filter(moved)).filter((r) => r.w > 2 && r.h > 2 && !existing.some((b) => ov(b, r) > 0.8));
       if (!add.length) return 0;
       pushUndo();
       const width = Math.max(4, (styles.blur && styles.blur.width) || 4);

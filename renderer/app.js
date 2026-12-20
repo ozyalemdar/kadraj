@@ -19,6 +19,7 @@ const ICONS = {
   front: '<rect x="8" y="8" width="12" height="12" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M4 16V4h12"/>',
   back: '<rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M20 8v12H8"/>',
   select: '<path d="M5 3l14 8-6.5 1.8L9.5 19z"/>',
+  smart: '<rect x="3" y="3" width="11" height="7" rx="2" stroke-dasharray="2.5 2.5"/><path d="M10 12l10 4-4.3 1.7L14 22z"/>',
   crop: '<path d="M6 2v14h14M2 6h14v14"/>',
   arrow: '<path d="M5 19L18 6M9 5.5h9.5V15"/>',
   line: '<path d="M5 19L19 5"/>',
@@ -39,7 +40,7 @@ const ICONS = {
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
 const TOOLS = [
-  ['select', 'Seç / taşı', 'V'], ['crop', 'Kırp', 'C'], null,
+  ['select', 'Seç / taşı', 'V'], ['crop', 'Kırp', 'C'], ['smart', 'Akıllı taşı', 'M'], null,
   ['arrow', 'Ok', 'A'], ['line', 'Çizgi', 'L'], ['rect', 'Dikdörtgen', 'R'], ['ellipse', 'Elips', 'E'], null,
   ['text', 'Metin', 'T'], ['callout', 'Etiket (kutulu metin)', 'K'], ['step', 'Adım numarası', 'N'], null,
   ['highlight', 'Vurgulayıcı', 'H'], ['pen', 'Serbest çizim', 'P'], ['blur', 'Bulanıklaştır', 'B'],
@@ -203,6 +204,14 @@ function renderProps() {
     html += `<div><h3>Seçim</h3><div class="hint">Bir nesneye tıklayarak seçin, sürükleyerek taşıyın, köşelerden boyutlandırın.
       Metni düzenlemek için çift tıklayın. <kbd>Del</kbd> siler, ok tuşları kaydırır.</div></div>`;
   }
+  if (info.kind === 'smart' && !info.selected) {
+    html += `<div><h3>Akıllı taşı</h3><div class="hint">
+      <p>Görüntüdeki düğme, yazı, simge ve kutular otomatik algılanır. Üzerine gelin, sürükleyip taşıyın; eski yeri zemin rengiyle dolar.</p>
+      <p><kbd>Alt</kbd> basılıyken bir üstteki kutu seçilir. Algılanmayan bir alan için boş yerden başlayarak çerçeve çizin.</p></div></div>`;
+  }
+  if (info.kind === 'smart' && info.selected) {
+    html += '<div class="hint">Sürükleyin ya da ok tuşlarıyla kaydırın. <kbd>Del</kbd> öğeyi görüntüden siler.</div>';
+  }
   if (info.kind === 'blur' && !info.selected) {
     html += `<div><h3>Akıllı karartma</h3><div class="hint">E-posta, telefon, kart numarası, IBAN, T.C. kimlik no, IP adresi ve yüzleri
       bulup otomatik karartır. Görüntü bilgisayarınızda taranır, hiçbir yere gönderilmez.</div>
@@ -217,8 +226,9 @@ function renderProps() {
   if (info.selected) {
     html += `<div><h3>Nesne</h3><div class="btn-row">
       <button class="sbtn" id="pDup" title="Çoğalt (Ctrl+D)">${svg('dup')}Çoğalt</button>
-      <button class="sbtn" id="pFront" title="Öne getir">${svg('front')}</button>
-      <button class="sbtn" id="pBack" title="Arkaya gönder">${svg('back')}</button>
+      ${info.show.order ? `<button class="sbtn" id="pFront" title="Öne getir">${svg('front')}</button>
+      <button class="sbtn" id="pBack" title="Arkaya gönder">${svg('back')}</button>` : ''}
+      ${info.show.putBack ? `<button class="sbtn" id="pPutBack" title="Öğeyi ilk yerine döndür">${svg('undo')}Yerine koy</button>` : ''}
       <button class="sbtn danger" id="pDel" title="Sil (Del)">${svg('trash')}Sil</button></div></div>`;
   }
   if (info.size) {
@@ -246,6 +256,7 @@ function renderProps() {
   on('#pDup', () => Editor.duplicateSel());
   on('#pFront', () => Editor.order(1));
   on('#pBack', () => Editor.order(-1));
+  on('#pPutBack', () => Editor.putBack());
   on('#pDel', () => Editor.deleteSel());
   on('#pClear', () => Editor.clearAll());
   on('#pRedact', smartRedact);
@@ -580,6 +591,7 @@ snag.on('app:toast', (msg) => toast(msg, 3500));
 
 Editor.on('sel', () => { renderProps(); updateActions(); });
 Editor.on('change', updateActions);
+Editor.on('notice', (msg) => toast(msg, 4000));
 Editor.on('saved', (p) => {
   const it = lib.find((x) => x.path === p);
   if (!it) return;
