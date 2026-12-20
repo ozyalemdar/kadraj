@@ -21,6 +21,7 @@ if (bump) {
 const { version } = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
 const token = execSync('gh auth token', { encoding: 'utf8' }).trim();
 execSync('node scripts/test-stitch.js', { cwd: root, stdio: 'inherit' });
+execSync('node scripts/test-redact.js', { cwd: root, stdio: 'inherit' });
 const publish = () => execSync('npx electron-builder --win nsis --publish always', {
   cwd: root, stdio: 'inherit', env: { ...process.env, GH_TOKEN: token },
 });

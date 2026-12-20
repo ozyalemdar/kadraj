@@ -598,6 +598,7 @@
     async open(path) {
       await flushSave();
       const d = await kadraj.invoke('doc:load', path);
+      if (!d) throw new Error('Dosya açılamadı');
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = d.dataUrl; });
       S.img = img; S.path = path;

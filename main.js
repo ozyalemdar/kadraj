@@ -1002,6 +1002,7 @@ function setupIpc() {
 
   // documents
   ipcMain.handle('doc:load', (e, p) => {
+    if (!inCaptureDir(p) || !fs.existsSync(p)) return null;
     const m = metaPaths(p);
     let state = null;
     if (fs.existsSync(m.json) && fs.existsSync(m.orig)) {
