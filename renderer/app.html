@@ -1,0 +1,100 @@
+﻿<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Snagthat</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand"><img src="../assets/icon.png" alt=""><span>Snagthat</span></div>
+    <div class="cap-group" id="capGroup"></div>
+    <div class="spacer"></div>
+    <div class="actions" id="actions"></div>
+  </header>
+
+  <main>
+    <aside class="tools" id="tools"></aside>
+
+    <div class="stage-col">
+      <section class="stage" id="stage">
+        <div class="empty" id="empty">
+          <div class="empty-inner">
+            <img src="../assets/icon.png" alt="">
+            <h1>Yakalamaya hazır</h1>
+            <p>Bir alan, pencere ya da tüm ekranı yakalayın; ok, metin, adım numarası ve bulanıklaştırma ile anlatın.</p>
+            <div class="empty-actions">
+              <button class="big primary" data-cap="image">Bölge yakala</button>
+              <button class="big" data-cap="video">Video kaydı</button>
+            </div>
+            <div class="keys" id="keys"></div>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="cv"></canvas>
+          <textarea id="textEdit" spellcheck="false"></textarea>
+        </div>
+        <div class="video-view" id="videoView">
+          <video id="video" controls></video>
+          <div class="video-meta" id="videoMeta"></div>
+        </div>
+      </section>
+      <div class="zoombar" id="zoombar">
+        <button data-z="out" title="Uzaklaştır">−</button>
+        <span id="zoomVal">100%</span>
+        <button data-z="in" title="Yakınlaştır">+</button>
+        <button data-z="fit" title="Sığdır (Ctrl+0)">Sığdır</button>
+        <button data-z="100" title="Gerçek boyut (Ctrl+1)">1:1</button>
+      </div>
+    </div>
+
+    <aside class="props" id="props"></aside>
+  </main>
+
+  <footer class="tray">
+    <div class="tray-head">
+      <span>Son yakalamalar <em id="libCount"></em></span>
+      <button class="link" id="openFolder">Klasörü aç</button>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+  </footer>
+</div>
+
+<div class="modal hidden" id="winPicker">
+  <div class="dialog wide">
+    <div class="dialog-head"><h2>Pencere seç</h2><button class="x" data-close>×</button></div>
+    <div class="win-grid" id="winGrid"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="settings">
+  <div class="dialog">
+    <div class="dialog-head"><h2>Ayarlar</h2><button class="x" data-close>×</button></div>
+    <div class="form">
+      <label class="row"><input type="checkbox" id="setClip"> Yakalamadan sonra panoya kopyala</label>
+      <label class="row"><input type="checkbox" id="setMic"> Video kaydında mikrofon sesini al</label>
+      <label class="row"><input type="checkbox" id="setLogin"> Windows açılışında arka planda başlat</label>
+      <label class="row">Gecikmeli yakalama süresi
+        <select id="setDelay"><option>2</option><option>3</option><option>5</option><option>10</option></select> sn</label>
+      <label class="row">Video kare hızı
+        <select id="setFps"><option>15</option><option>24</option><option>30</option><option>60</option></select> fps</label>
+      <div class="sep"></div>
+      <div class="muted small">Kayıt klasörü</div>
+      <div class="path" id="setDir"></div>
+      <div class="sep"></div>
+      <div class="muted small">Kısayollar</div>
+      <div id="setKeys" class="keylist"></div>
+      <div class="sep"></div>
+      <div class="muted small">Sürüm ve güncellemeler</div>
+      <div class="upd-row"><span id="setVersion"></span><button class="sbtn" id="setCheck">Güncellemeleri denetle</button></div>
+      <div class="hint" id="setUpdate"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="editor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

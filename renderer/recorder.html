@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", sans-serif; }
+  .bar {
+    position: absolute; inset: 4px; border-radius: 14px;
+    background: rgba(22, 23, 30, .96); border: 1px solid rgba(255,255,255,.12);
+    display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    color: #f1f2f6; -webkit-app-region: drag; box-shadow: 0 6px 22px rgba(0,0,0,.4);
+  }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #ff3b30; flex: none; }
+  .rec .dot { animation: blink 1.2s infinite; }
+  .paused .dot { background: #ffcc00; animation: none; }
+  @keyframes blink { 50% { opacity: .25; } }
+  #time { font: 600 16px "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; min-width: 64px; }
+  #info { font-size: 11px; color: #9a9db0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button {
+    -webkit-app-region: no-drag; border: 0; border-radius: 9px; height: 34px; min-width: 34px;
+    background: #2a2c37; color: #fff; cursor: pointer; display: grid; place-items: center; padding: 0 10px;
+    font: 600 12px "Segoe UI", sans-serif;
+  }
+  button:hover { background: #363948; }
+  button:disabled { opacity: .4; cursor: default; }
+  #stop { background: #ff3b30; }
+  #stop:hover { background: #ff5a4f; }
+  svg { width: 16px; height: 16px; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <span class="dot"></span>
+  <span id="time">Hazır</span>
+  <span id="info"></span>
+  <button id="pause" title="Duraklat / devam" disabled>
+    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+  </button>
+  <button id="stop" title="Durdur ve kaydet (Ctrl+Shift+R)" disabled>
+    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+  </button>
+  <button id="cancel" title="İptal">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+</div>
+<script src="recorder.js"></script>
+</body>
+</html>

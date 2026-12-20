@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", sans-serif; }
+  .bar {
+    position: absolute; inset: 4px; border-radius: 14px;
+    background: rgba(22, 23, 30, .96); border: 1px solid rgba(255,255,255,.12);
+    display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px;
+    color: #f1f2f6; -webkit-app-region: drag; box-shadow: 0 6px 22px rgba(0,0,0,.4);
+  }
+  .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+  #h { font: 600 14px "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+  #msg { font-size: 11px; color: #9a9db0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button {
+    -webkit-app-region: no-drag; border: 0; border-radius: 9px; height: 34px; padding: 0 12px;
+    background: #2a2c37; color: #fff; cursor: pointer; font: 600 12px "Segoe UI", sans-serif;
+  }
+  button:hover { background: #363948; }
+  #auto.on { background: rgba(255, 90, 54, .2); color: #ff8a66; }
+  #done { background: linear-gradient(135deg, #ff5a36, #ff2d6f); }
+  #cancel { padding: 0 10px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="txt"><span id="h">Hazırlanıyor…</span><span id="msg"></span></div>
+  <button id="auto" class="on" title="Otomatik kaydırmayı aç/kapat">Oto-kaydır</button>
+  <button id="done" title="Bitir ve birleştir (Esc)">Bitti</button>
+  <button id="cancel" title="İptal">✕</button>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $('auto').onclick = () => snag.send('scroll:toggleAuto');
+  $('done').onclick = () => snag.send('scroll:finish');
+  $('cancel').onclick = () => snag.send('scroll:cancel');
+  snag.on('scroll:status', ({ height, auto, msg }) => {
+    $('h').textContent = `${height.toLocaleString('tr-TR')} px yakalandı`;
+    $('msg').textContent = msg;
+    $('auto').classList.toggle('on', auto);
+  });
+</script>
+</body>
+</html>

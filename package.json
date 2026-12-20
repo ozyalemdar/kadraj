@@ -1,0 +1,44 @@
+{
+  "name": "snagthat",
+  "productName": "Snagthat",
+  "version": "1.0.0",
+  "description": "Ekran görüntüsü yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran kaydı masaüstü uygulaması",
+  "author": "ozyalemdar",
+  "license": "UNLICENSED",
+  "repository": { "type": "git", "url": "https://github.com/ozyalemdar/snagthat.git" },
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "icon": "node scripts/make-icon.js",
+    "test": "node scripts/test-stitch.js",
+    "dist": "electron-builder --win nsis --publish never",
+    "release": "node scripts/release.js"
+  },
+  "build": {
+    "appId": "com.snagthat.app",
+    "productName": "Snagthat",
+    "artifactName": "Snagthat-Setup-${version}.${ext}",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "stitch.js", "renderer/**", "assets/**"],
+    "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Snagthat",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      { "provider": "github", "owner": "ozyalemdar", "repo": "snagthat", "releaseType": "release" }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
