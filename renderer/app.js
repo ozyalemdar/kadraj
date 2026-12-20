@@ -90,16 +90,16 @@ function buildTopbar() {
     if (!b) return;
     const mode = b.dataset.cap;
     if (mode === 'window') openWindowPicker();
-    else snag.send('app:capture', mode);
+    else kadraj.send('app:capture', mode);
   });
   $('#aUndo').onclick = undoAny;
   $('#aRedo').onclick = redoAny;
   $('#aCopy').onclick = copyCurrent;
   $('#aSaveAs').onclick = exportCurrent;
-  $('#aReveal').onclick = () => snag.send('lib:reveal', current && current.path);
+  $('#aReveal').onclick = () => kadraj.send('lib:reveal', current && current.path);
   $('#aSettings').onclick = openSettings;
-  $('#aUpdate').onclick = () => snag.send('app:installUpdate');
-  $('#openFolder').onclick = () => snag.send('lib:reveal');
+  $('#aUpdate').onclick = () => kadraj.send('app:installUpdate');
+  $('#openFolder').onclick = () => kadraj.send('lib:reveal');
 }
 
 const isGuide = () => current && current.type === 'guide';
@@ -118,9 +118,9 @@ function updateActions() {
 }
 
 async function copyCurrent() {
-  if (isGuide()) { snag.send('clip:text', Guide.plainText()); toast('Adımlar metin olarak kopyalandı'); return; }
+  if (isGuide()) { kadraj.send('clip:text', Guide.plainText()); toast('Adımlar metin olarak kopyalandı'); return; }
   if (!current || current.type !== 'image') return;
-  snag.send('clip:image', Editor.exportDataURL());
+  kadraj.send('clip:image', Editor.exportDataURL());
   toast('Panoya kopyalandı');
 }
 async function exportCurrent() {
@@ -129,9 +129,9 @@ async function exportCurrent() {
   let out;
   if (current.type === 'image') {
     await Editor.flushSave();
-    out = await snag.invoke('doc:saveAs', { dataURL: Editor.exportDataURL(), name: current.name });
+    out = await kadraj.invoke('doc:saveAs', { dataURL: Editor.exportDataURL(), name: current.name });
   } else {
-    out = await snag.invoke('file:saveCopy', current.path);
+    out = await kadraj.invoke('file:saveCopy', current.path);
   }
   if (out) toast(`Kaydedildi: ${out}`);
 }
@@ -169,7 +169,7 @@ function renderProps() {
       <button class="sbtn" id="pVidReveal">${svg('folder')}Klasörde göster</button></div>
       <div class="hint">İpucu: küçük resmi doğrudan bir sohbet ya da e-postaya sürükleyerek paylaşabilirsiniz.</div>`;
     $('#pVidSave').onclick = exportCurrent;
-    $('#pVidReveal').onclick = () => snag.send('lib:reveal', current.path);
+    $('#pVidReveal').onclick = () => kadraj.send('lib:reveal', current.path);
     return;
   }
   const info = Editor.propsInfo();
@@ -296,7 +296,7 @@ async function exportGuide(format) {
   if (!res || (!res.file && !res.error)) { toast('İptal edildi'); return; }
   if (res.error) { toast(`Dışa aktarılamadı: ${res.error}`, 5000); return; }
   toast(`Kaydedildi: ${res.file}`, 4000);
-  snag.send('guide:open', res.file);
+  kadraj.send('guide:open', res.file);
 }
 function openExportPicker() {
   $('#exportGrid').innerHTML = EXPORTS.map(([f, label, desc]) => `<button data-fmt="${f}"><b>${label}</b><span>${desc}</span></button>`).join('');
@@ -337,7 +337,7 @@ async function smartRedact() {
   toast('Hassas bilgiler aranıyor…', 60000);
   try {
     await Editor.flushSave();
-    const res = await snag.invoke('redact:scan', { path: it.path });
+    const res = await kadraj.invoke('redact:scan', { path: it.path });
     if (current !== it) return;
     if (res.error) { toast(`Taranamadı: ${res.error}`, 5000); return; }
     const n = Editor.addRedactions(res.items.map((x) => x.rect));
@@ -353,7 +353,7 @@ async function smartRedact() {
 
 /* ---------- library ---------- */
 async function refreshLib() {
-  lib = await snag.invoke('lib:list');
+  lib = await kadraj.invoke('lib:list');
   renderThumbs();
 }
 function renderThumbs() {
@@ -383,7 +383,7 @@ function renderThumbs() {
     }
     d.onclick = () => openItem(it);
     d.querySelector('.del').onclick = (ev) => { ev.stopPropagation(); removeItem(it); };
-    d.ondragstart = (ev) => { ev.preventDefault(); if (it.type !== 'guide') snag.send('drag:start', it.path); };
+    d.ondragstart = (ev) => { ev.preventDefault(); if (it.type !== 'guide') kadraj.send('drag:start', it.path); };
     box.appendChild(d);
   }
 }
@@ -393,7 +393,7 @@ async function removeItem(it) {
     : `"${it.name}" Geri Dönüşüm Kutusu'na taşınsın mı?`;
   if (!confirm(q)) return;
   if (current && current.path === it.path) await closeCurrent();
-  try { await snag.invoke('lib:delete', it.path); } catch {
+  try { await kadraj.invoke('lib:delete', it.path); } catch {
     await refreshLib();
     toast('Silinemedi: dosya kullanımda ya da antivirüs engelliyor', 5000);
     return;
@@ -456,7 +456,7 @@ async function openWindowPicker() {
   const grid = $('#winGrid');
   grid.innerHTML = '<div class="loading">Pencereler listeleniyor…</div>';
   m.classList.remove('hidden');
-  const wins = await snag.invoke('capture:windows');
+  const wins = await kadraj.invoke('capture:windows');
   if (!wins.length) { grid.innerHTML = '<div class="loading">Yakalanabilir pencere bulunamadı.</div>'; return; }
   grid.innerHTML = '';
   for (const w of wins) {
@@ -466,7 +466,7 @@ async function openWindowPicker() {
     d.querySelector('span').textContent = w.name;
     d.onclick = async () => {
       grid.innerHTML = '<div class="loading">Yakalanıyor…</div>';
-      const ok = await snag.invoke('capture:window', w.id);
+      const ok = await kadraj.invoke('capture:window', w.id);
       m.classList.add('hidden');
       if (!ok) toast('Pencere yakalanamadı (simge durumunda olabilir)');
     };
@@ -494,13 +494,13 @@ function showUpdate(u, packaged = true) {
   const c = $('#setCheck');
   if (c) c.textContent = u.status === 'ready' ? 'Şimdi yükle' : 'Güncellemeleri denetle';
 }
-snag.on('app:update', (u) => showUpdate(u));
+kadraj.on('app:update', (u) => showUpdate(u));
 
 async function openSettings() {
-  const { settings, shortcuts, captureDir, version, update, packaged } = await snag.invoke('settings:get');
-  $('#setVersion').textContent = `Snagthat ${version}`;
+  const { settings, shortcuts, captureDir, version, update, packaged } = await kadraj.invoke('settings:get');
+  $('#setVersion').textContent = `Kadraj ${version}`;
   showUpdate(update, packaged);
-  $('#setCheck').onclick = () => snag.send(update.status === 'ready' ? 'app:installUpdate' : 'app:checkUpdate');
+  $('#setCheck').onclick = () => kadraj.send(update.status === 'ready' ? 'app:installUpdate' : 'app:checkUpdate');
   $('#setClip').checked = settings.copyToClipboard;
   $('#setMic').checked = settings.mic;
   $('#setLogin').checked = settings.openAtLogin;
@@ -513,7 +513,7 @@ async function openSettings() {
   $('#settings').classList.remove('hidden');
 }
 function bindSettings() {
-  const set = (patch) => snag.invoke('settings:set', patch);
+  const set = (patch) => kadraj.invoke('settings:set', patch);
   $('#setClip').onchange = (e) => set({ copyToClipboard: e.target.checked });
   $('#setMic').onchange = (e) => set({ mic: e.target.checked });
   $('#setLogin').onchange = (e) => set({ openAtLogin: e.target.checked });
@@ -524,7 +524,7 @@ function bindSettings() {
   });
 }
 async function renderKeysHint() {
-  const { shortcuts } = await snag.invoke('settings:get');
+  const { shortcuts } = await kadraj.invoke('settings:get');
   $('#keys').innerHTML = shortcuts.map((s) =>
     `<span class="${s.ok ? '' : 'off'}">${s.accelerator.split('+').map((k) => `<kbd>${k}</kbd>`).join(' + ')}</span><span>${s.label}</span>`).join('');
 }
@@ -565,7 +565,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- events from main ---------- */
-snag.on('capture:new', async ({ file, copied }) => {
+kadraj.on('capture:new', async ({ file, copied }) => {
   await refreshLib();
   const it = lib.find((x) => x.path === file);
   current = null;
@@ -576,7 +576,7 @@ snag.on('capture:new', async ({ file, copied }) => {
   } else if (it && it.type === 'guide') toast(`Kılavuz oluşturuldu: ${it.count} adım`, 3500);
   else if (it) toast('Video kaydedildi');
 });
-snag.on('app:toast', (msg) => toast(msg, 3500));
+kadraj.on('app:toast', (msg) => toast(msg, 3500));
 
 Editor.on('sel', () => { renderProps(); updateActions(); });
 Editor.on('change', updateActions);

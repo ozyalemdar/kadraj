@@ -11,7 +11,7 @@
   function loadImg(name) {
     if (G.imgs.has(name)) return G.imgs.get(name);
     const dir = G.dir;
-    const p = snag.invoke('guide:image', { dir, img: name }).then((url) => new Promise((res, rej) => {
+    const p = kadraj.invoke('guide:image', { dir, img: name }).then((url) => new Promise((res, rej) => {
       if (!url) { rej(new Error('Görüntü bulunamadı')); return; }
       const im = new Image();
       im.onload = () => res(im);
@@ -83,7 +83,7 @@
   async function save() {
     clearTimeout(G.saveT); G.saveT = null;
     if (!G.dir || !G.data) return;
-    await snag.invoke('guide:save', { dir: G.dir, guide: G.data });
+    await kadraj.invoke('guide:save', { dir: G.dir, guide: G.data });
     emit('saved', G.dir, G.data);
   }
 
@@ -159,7 +159,7 @@
         try { dataURL = await renderStep(s); } catch { dataURL = null; }
         steps.push({ text: s.text, dataURL });
       }
-      return await snag.invoke('guide:export', {
+      return await kadraj.invoke('guide:export', {
         format, title: G.data.title, subtitle: `${fmtDate(G.data.created)} · ${G.data.steps.length} adım`, steps,
       });
     } finally { G.busy = false; }
@@ -180,7 +180,7 @@
       const steps = G.data.steps;
       for (let i = 0; i < steps.length; i++) {
         progress && progress(i + 1, steps.length);
-        const res = await snag.invoke('redact:scan', { path: `${G.dir}\\${steps[i].img}`, raw: true });
+        const res = await kadraj.invoke('redact:scan', { path: `${G.dir}\\${steps[i].img}`, raw: true });
         if (res.error) return { error: res.error };
         const blur = steps[i].blur || (steps[i].blur = []);
         for (const it of res.items) {
@@ -207,7 +207,7 @@
     on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); },
     async open(item) {
       await this.flush();
-      const data = await snag.invoke('guide:load', item.path);
+      const data = await kadraj.invoke('guide:load', item.path);
       if (!data) throw new Error('Kılavuz okunamadı');
       G.dir = item.path; G.data = data; G.imgs.clear(); G.renders.clear(); G.undo = []; G.redo = [];
       view.scrollTop = 0;

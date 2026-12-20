@@ -11,8 +11,8 @@ let mouse = { x: -100, y: -100 }, frameQueued = false;
 let pix = null; // pixel reader for colour under cursor
 
 (async () => {
-  const d = await snag.invoke('overlay:init');
-  if (!d) { snag.send('overlay:cancel'); return; }
+  const d = await kadraj.invoke('overlay:init');
+  if (!d) { kadraj.send('overlay:cancel'); return; }
   mode = d.mode;
   hint.innerHTML = {
     video: '<b>Video kaydı:</b> sürükleyerek alan seçin · tıklayın: tüm ekran · Esc: iptal',
@@ -25,7 +25,7 @@ let pix = null; // pixel reader for colour under cursor
     pix = off.getContext('2d', { willReadFrequently: true });
     pix.drawImage(img, 0, 0);
     draw();
-    snag.send('overlay:ready');
+    kadraj.send('overlay:ready');
   };
   img.src = d.img;
 })();
@@ -135,7 +135,7 @@ window.addEventListener('mousemove', (e) => {
 });
 window.addEventListener('mouseleave', () => { mouse = { x: -100, y: -100 }; queue(); });
 window.addEventListener('mousedown', (e) => {
-  if (e.button === 2) { snag.send('overlay:cancel'); return; }
+  if (e.button === 2) { kadraj.send('overlay:cancel'); return; }
   if (e.button !== 0) return;
   start = { x: e.clientX, y: e.clientY }; cur = { ...start };
   queue();
@@ -144,11 +144,11 @@ window.addEventListener('mouseup', (e) => {
   if (e.button !== 0 || !start) return;
   const r = rectNow();
   start = null;
-  if (!r || r.w < 4 || r.h < 4) snag.send('overlay:done', { x: 0, y: 0, width: W, height: H });
-  else snag.send('overlay:done', { x: r.x, y: r.y, width: r.w, height: r.h });
+  if (!r || r.w < 4 || r.h < 4) kadraj.send('overlay:done', { x: 0, y: 0, width: W, height: H });
+  else kadraj.send('overlay:done', { x: r.x, y: r.y, width: r.w, height: r.h });
 });
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') snag.send('overlay:cancel');
-  if (e.key === 'Enter') snag.send('overlay:done', { x: 0, y: 0, width: W, height: H });
+  if (e.key === 'Escape') kadraj.send('overlay:cancel');
+  if (e.key === 'Enter') kadraj.send('overlay:done', { x: 0, y: 0, width: W, height: H });
 });

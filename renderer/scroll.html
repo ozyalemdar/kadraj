@@ -32,10 +32,10 @@
 </div>
 <script>
   const $ = (id) => document.getElementById(id);
-  $('auto').onclick = () => snag.send('scroll:toggleAuto');
-  $('done').onclick = () => snag.send('scroll:finish');
-  $('cancel').onclick = () => snag.send('scroll:cancel');
-  snag.on('scroll:status', ({ height, auto, msg }) => {
+  $('auto').onclick = () => kadraj.send('scroll:toggleAuto');
+  $('done').onclick = () => kadraj.send('scroll:finish');
+  $('cancel').onclick = () => kadraj.send('scroll:cancel');
+  kadraj.on('scroll:status', ({ height, auto, msg }) => {
     $('h').textContent = `${height.toLocaleString('tr-TR')} px yakalandı`;
     $('msg').textContent = msg;
     $('auto').classList.toggle('on', auto);

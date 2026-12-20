@@ -22,7 +22,7 @@ function pickMime(hasAudio) {
 }
 
 async function main() {
-  const cfg = await snag.invoke('rec:init');
+  const cfg = await kadraj.invoke('rec:init');
   if (!cfg) return;
 
   for (let i = 3; i > 0; i--) { timeEl.textContent = `${i}…`; await sleep(800); }
@@ -83,7 +83,7 @@ async function main() {
   } catch (err) {
     alert(`Kayıt başlatılamadı: ${err.message}`);
     cleanup();
-    snag.send('rec:cancel');
+    kadraj.send('rec:cancel');
   }
 }
 
@@ -94,23 +94,23 @@ function cleanup() {
 
 async function finish() {
   cleanup();
-  if (cancelled) { snag.send('rec:cancel'); return; }
+  if (cancelled) { kadraj.send('rec:cancel'); return; }
   timeEl.textContent = 'Kaydediliyor…';
   const blob = new Blob(chunks, { type: mime || 'video/webm' });
   const buf = new Uint8Array(await blob.arrayBuffer());
-  await snag.invoke('rec:save', { data: buf, ext: (mime || '').includes('mp4') ? 'mp4' : 'webm' });
+  await kadraj.invoke('rec:save', { data: buf, ext: (mime || '').includes('mp4') ? 'mp4' : 'webm' });
 }
 
 function stop() {
   if (stopping) return;
-  if (!recorder) { cancelled = true; snag.send('rec:cancel'); return; }
+  if (!recorder) { cancelled = true; kadraj.send('rec:cancel'); return; }
   stopping = true;
   btnPause.disabled = true; btnStop.disabled = true;
   if (recorder.state !== 'inactive') recorder.stop();
 }
 
 btnStop.onclick = stop;
-btnCancel.onclick = () => { cancelled = true; if (recorder && recorder.state !== 'inactive') recorder.stop(); else snag.send('rec:cancel'); };
+btnCancel.onclick = () => { cancelled = true; if (recorder && recorder.state !== 'inactive') recorder.stop(); else kadraj.send('rec:cancel'); };
 btnPause.onclick = () => {
   if (!recorder) return;
   if (recorder.state === 'recording') {
@@ -121,5 +121,5 @@ btnPause.onclick = () => {
     bar.classList.replace('paused', 'rec');
   }
 };
-snag.on('rec:stop', stop);
+kadraj.on('rec:stop', stop);
 main();

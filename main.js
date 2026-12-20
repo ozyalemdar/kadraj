@@ -13,8 +13,8 @@ const ROOT = __dirname;
 const PRELOAD = path.join(ROOT, 'preload.js');
 const ICON = nativeImage.createFromPath(path.join(ROOT, 'assets', 'icon.png'));
 const TRAY_ICON = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
-const CAPTURE_DIR = path.join(app.getPath('pictures'), 'Snagthat');
-const META_DIR = path.join(CAPTURE_DIR, '.snagthat');
+const CAPTURE_DIR = path.join(app.getPath('pictures'), 'Kadraj');
+const META_DIR = path.join(CAPTURE_DIR, '.kadraj');
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = { copyToClipboard: true, delay: 3, mic: false, fps: 30, openAtLogin: false };
 
@@ -39,7 +39,7 @@ function ensureDirs() {
 function newCapturePath(ext) {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
-  const base = `Snag_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  const base = `Kadraj_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
   let f = path.join(CAPTURE_DIR, `${base}.${ext}`);
   let i = 2;
   while (fs.existsSync(f)) f = path.join(CAPTURE_DIR, `${base}_${i++}.${ext}`);
@@ -51,6 +51,25 @@ function metaPaths(file) {
 }
 function inCaptureDir(p) {
   return typeof p === 'string' && path.resolve(p).startsWith(path.resolve(CAPTURE_DIR) + path.sep);
+}
+/* One-time move from the old Snagthat name: the capture folder is renamed (nothing is deleted)
+   and settings are copied, so the library and preferences carry over to Kadraj. */
+function migrateFromSnagthat() {
+  const oldCaptures = path.join(app.getPath('pictures'), 'Snagthat');
+  if (fs.existsSync(oldCaptures) && !fs.existsSync(CAPTURE_DIR)) {
+    try {
+      fs.renameSync(oldCaptures, CAPTURE_DIR);
+      const oldMeta = path.join(CAPTURE_DIR, '.snagthat');
+      if (fs.existsSync(oldMeta) && !fs.existsSync(META_DIR)) fs.renameSync(oldMeta, META_DIR);
+    } catch { /* folder in use: leave it where it is, a new Kadraj folder is created */ }
+  }
+  const oldSettings = path.join(app.getPath('appData'), 'Snagthat', 'settings.json');
+  if (fs.existsSync(oldSettings) && !fs.existsSync(SETTINGS_FILE)) {
+    try {
+      fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
+      fs.copyFileSync(oldSettings, SETTINGS_FILE);
+    } catch { /* ignore, defaults are used */ }
+  }
 }
 function loadSettings() {
   try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch { settings = { ...DEFAULTS }; }
@@ -64,7 +83,7 @@ function saveSettings() {
 function createMainWindow() {
   mainWin = new BrowserWindow({
     width: 1320, height: 860, minWidth: 960, minHeight: 620,
-    title: 'Snagthat', icon: ICON, show: false, backgroundColor: '#121318',
+    title: 'Kadraj', icon: ICON, show: false, backgroundColor: '#121318',
     autoHideMenuBar: true,
     webPreferences: { preload: PRELOAD },
   });
@@ -103,26 +122,26 @@ function setupUpdater() {
     } catch { /* ignore */ }
   };
   autoUpdater.logger = { info: log('INFO'), warn: log('WARN'), error: log('ERROR'), debug: () => {} };
-  log('INFO')(`Snagthat ${app.getVersion()} started`);
+  log('INFO')(`Kadraj ${app.getVersion()} started`);
   autoUpdater.on('update-available', (info) => { updateState = { status: 'downloading', version: info.version, percent: 0 }; notifyUpdate(); });
   autoUpdater.on('download-progress', (p) => { updateState = { ...updateState, status: 'downloading', percent: Math.round(p.percent) }; notifyUpdate(); });
   autoUpdater.on('update-not-available', () => {
     updateState = { status: 'latest' }; notifyUpdate();
-    if (manualCheck) dialog.showMessageBox({ type: 'info', title: 'Snagthat', message: `En güncel sürümü kullanıyorsunuz (${app.getVersion()}).` });
+    if (manualCheck) dialog.showMessageBox({ type: 'info', title: 'Kadraj', message: `En güncel sürümü kullanıyorsunuz (${app.getVersion()}).` });
     manualCheck = false;
   });
   autoUpdater.on('error', (err) => {
     updateState = { status: 'error', message: err.message }; notifyUpdate();
-    if (manualCheck) dialog.showMessageBox({ type: 'warning', title: 'Snagthat', message: 'Güncelleme denetlenemedi.', detail: err.message });
+    if (manualCheck) dialog.showMessageBox({ type: 'warning', title: 'Kadraj', message: 'Güncelleme denetlenemedi.', detail: err.message });
     manualCheck = false;
   });
   autoUpdater.on('update-downloaded', async (info) => {
     manualCheck = false;
     updateState = { status: 'ready', version: info.version }; notifyUpdate();
-    if (process.env.SNAG_SELFTEST) return;
+    if (process.env.KADRAJ_SELFTEST) return;
     const r = await dialog.showMessageBox({
       type: 'info', buttons: ['Şimdi yeniden başlat', 'Sonra'], defaultId: 0, cancelId: 1,
-      title: 'Snagthat güncellemesi', message: `Snagthat ${info.version} hazır`,
+      title: 'Kadraj güncellemesi', message: `Kadraj ${info.version} hazır`,
       detail: 'Yeniden başlatınca yeni sürüm yüklenir. "Sonra" derseniz uygulamadan çıkarken otomatik yüklenir.',
     });
     if (r.response === 0) installUpdate();
@@ -132,7 +151,7 @@ function setupUpdater() {
 }
 function checkUpdates(manual) {
   if (!autoUpdater) {
-    if (manual) dialog.showMessageBox({ type: 'info', title: 'Snagthat', message: 'Güncelleme denetimi yalnızca kurulu sürümde çalışır.' });
+    if (manual) dialog.showMessageBox({ type: 'info', title: 'Kadraj', message: 'Güncelleme denetimi yalnızca kurulu sürümde çalışır.' });
     return;
   }
   if (updateState.status === 'ready') { if (manual) installUpdate(); return; }
@@ -161,7 +180,7 @@ function buildTrayMenu() {
     { label: 'Video kaydı\tCtrl+Shift+R', click: () => startCapture('video') },
     { label: 'Adım adım kılavuz kaydı\tCtrl+Shift+G', click: toggleStepCapture },
     { type: 'separator' },
-    { label: 'Snagthat\'ı aç', click: showMain },
+    { label: 'Kadraj\'ı aç', click: showMain },
     { label: 'Yakalama klasörü', click: () => { ensureDirs(); shell.openPath(CAPTURE_DIR); } },
     { type: 'separator' },
     upd,
@@ -172,7 +191,7 @@ function buildTrayMenu() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
   buildTrayMenu();
   tray.on('click', showMain);
 }
@@ -230,7 +249,7 @@ async function startCapture(mode, opts = {}) {
     busy = false;
     closeOverlays();
     if (wasVisible) showMain();
-    dialog.showErrorBox('Snagthat', `Yakalama başarısız: ${err.message}`);
+    dialog.showErrorBox('Kadraj', `Yakalama başarısız: ${err.message}`);
   }
 }
 
@@ -333,7 +352,7 @@ function destroyChrome(c) {
 function startRecording(shot, r, wasVisible) {
   const { frameWin, barWin } = createRegionChrome(shot, r, 'recorder.html', 360, 56);
   rec = { barWin, frameWin, shot, rect: r, wasVisible, sourceId: shot.sourceId };
-  tray.setToolTip('Snagthat — kaydediliyor (Ctrl+Shift+R ile durdur)');
+  tray.setToolTip('Kadraj — kaydediliyor (Ctrl+Shift+R ile durdur)');
 }
 
 /* ---------------- scrolling capture ---------------- */
@@ -344,30 +363,30 @@ function ensureInputHelper() {
   const ps = `
 $src = @"
 using System; using System.Runtime.InteropServices;
-public static class SnagInput {
+public static class KadrajInput {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr e);
 }
 "@
 Add-Type -TypeDefinition $src
-[SnagInput]::SetProcessDPIAware() | Out-Null
+[KadrajInput]::SetProcessDPIAware() | Out-Null
 [Console]::Out.WriteLine('ready')
 while ($true) {
   $l = [Console]::In.ReadLine()
   if ($l -eq $null -or $l -eq 'q') { break }
   $p = $l.Split(' ')
   if ($p[0] -eq 'w') {
-    [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
-    [SnagInput]::mouse_event(0x0800, 0, 0, [int]$p[3], [UIntPtr]::Zero)
+    [KadrajInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
+    [KadrajInput]::mouse_event(0x0800, 0, 0, [int]$p[3], [UIntPtr]::Zero)
   } elseif ($p[0] -eq 'c') {
     # self-test only: click (L/R) at a screen point
-    [SnagInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
+    [KadrajInput]::SetCursorPos([int]$p[1], [int]$p[2]) | Out-Null
     Start-Sleep -Milliseconds 60
     if ($p[3] -eq 'R') { $d = 0x0008; $u = 0x0010 } else { $d = 0x0002; $u = 0x0004 }
-    [SnagInput]::mouse_event($d, 0, 0, 0, [UIntPtr]::Zero)
+    [KadrajInput]::mouse_event($d, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 40
-    [SnagInput]::mouse_event($u, 0, 0, 0, [UIntPtr]::Zero)
+    [KadrajInput]::mouse_event($u, 0, 0, 0, [UIntPtr]::Zero)
   }
 }`;
   const { spawn } = require('child_process');
@@ -413,7 +432,7 @@ function scrollStatus(msg) {
 async function startScrollCapture(shot, r, wasVisible) {
   const chrome = createRegionChrome(shot, r, 'scroll.html', 440, 56);
   sc = { ...chrome, shot, r, wasVisible, auto: true, stitcher: null, stopped: false, unchanged: 0, nomatch: 0 };
-  tray.setToolTip('Snagthat — kaydırmalı yakalama (Esc ile bitir)');
+  tray.setToolTip('Kadraj — kaydırmalı yakalama (Esc ile bitir)');
   try { globalShortcut.register('Escape', () => finishScroll()); } catch { /* ignore */ }
   ensureInputHelper();
   await sleep(500);
@@ -436,7 +455,7 @@ async function scrollLoop() {
     let frame = null;
     try { frame = await grabRegion(s.shot, s.r); res = s.stitcher.add(frame); } catch (err) { res = { status: 'error', err: err.message }; }
     if (sc !== s || s.stopped) return;
-    if (process.env.SNAG_SELFTEST) (s.log = s.log || []).push({ ...res, step: s.lastDelta });
+    if (process.env.KADRAJ_SELFTEST) (s.log = s.log || []).push({ ...res, step: s.lastDelta });
 
     const H = s.stitcher.h;
     if (res.status === 'same') {
@@ -451,7 +470,7 @@ async function scrollLoop() {
         await sleep(450);
         if (sc !== s || s.stopped) return;
         try { res = s.stitcher.add(await grabRegion(s.shot, s.r)); } catch { res = { status: 'error' }; }
-        if (process.env.SNAG_SELFTEST) s.log.push({ ...res, step: -s.lastDelta, retry: true });
+        if (process.env.KADRAJ_SELFTEST) s.log.push({ ...res, step: -s.lastDelta, retry: true });
         if (res.status !== 'added') scrollStatus('Eşleşme aranıyor…');
       } else {
         scrollStatus('Hızlı kaydırıldı — biraz yukarı kaydırın, eşleşince devam eder');
@@ -473,7 +492,7 @@ async function scrollLoop() {
   sc = null;
   destroyChrome(s);
   globalShortcut.unregister('Escape');
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
   return s;
 }
 function finishScroll() {
@@ -490,7 +509,7 @@ function endRecording() {
   if (!rec) return;
   destroyChrome(rec);
   rec = null;
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
 }
 
 /* ---------------- Windows helper scripts (native/*.ps1) ---------------- */
@@ -519,7 +538,7 @@ function runPs(name, env, timeoutMs = 120000) {
 /* ---------------- smart redact ---------------- */
 async function scanSensitive(file) {
   const { findSensitive, summarize } = require('./sensitive');
-  const ocr = await runPs('redact.ps1', { SNAG_IN: file });
+  const ocr = await runPs('redact.ps1', { KADRAJ_IN: file });
   const items = findSensitive(ocr);
   return { items, summary: summarize(items), ocr: ocr.ocr, faceOk: ocr.faceOk, lang: ocr.lang, errors: ocr.errors || [] };
 }
@@ -566,7 +585,7 @@ function newGuideFolder() {
 }
 // The helper writes screenshots to a temp folder. Only the ones that end up in a guide are copied to Pictures, by the
 // app itself: ransomware protection (e.g. Avast) lets an unsigned app change only files it created there.
-const STEP_TMP = path.join(app.getPath('temp'), 'snagthat-steps');
+const STEP_TMP = path.join(app.getPath('temp'), 'kadraj-steps');
 function removeStepTmp(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); return true; } catch (e) { console.error('step temp cleanup', e); return false; }
 }
@@ -598,7 +617,7 @@ async function startStepCapture() {
   barWin.once('ready-to-show', () => { barWin.showInactive(); if (!stepRec || !stepRec.ready) stepStatus('Hazır olunca tıklamaya başlayın'); else stepStatus(); });
 
   const { spawn } = require('child_process');
-  const proc = spawn('powershell.exe', psArgs('steps.ps1'), { windowsHide: true, env: { ...process.env, SNAG_STEPDIR: tmp } });
+  const proc = spawn('powershell.exe', psArgs('steps.ps1'), { windowsHide: true, env: { ...process.env, KADRAJ_STEPDIR: tmp } });
   stepRec = { tmp, dir: null, barWin, proc, steps: [], paused: false, wasVisible, buf: '', started: Date.now() };
   const s = stepRec;
   proc.stdout.setEncoding('utf8');
@@ -616,12 +635,12 @@ async function startStepCapture() {
     }
   });
   proc.on('exit', () => { if (stepRec === s && !s.ending && !s.finishing) stepStatus('Tıklama izleyici durdu — "Bitti" ile kaydedin'); });
-  tray.setToolTip('Snagthat — adımlar kaydediliyor (Ctrl+Shift+G ile bitir)');
+  tray.setToolTip('Kadraj — adımlar kaydediliyor (Ctrl+Shift+G ile bitir)');
 }
 function onStepEvent(s, ev) {
   const drop = () => { try { fs.unlinkSync(ev.file); } catch { /* ignore */ } };
   if (stepRec !== s || s.ending) return drop();
-  // clicks on Snagthat's own control bar / main window are not steps
+  // clicks on Kadraj's own control bar / main window are not steps
   const own = [s.barWin, mainWin].filter((w) => w && !w.isDestroyed()).map((w) => Number(w.getNativeWindowHandle().readBigUInt64LE(0)));
   if (own.includes(Number(ev.hwnd)) || s.paused) return drop();
   const prev = s.steps[s.steps.length - 1];
@@ -659,7 +678,7 @@ function endStepCapture() {
   stepRec = null;
   try { s.proc.kill(); } catch { /* ignore */ }
   if (!s.barWin.isDestroyed()) s.barWin.destroy();
-  tray.setToolTip('Snagthat');
+  tray.setToolTip('Kadraj');
   return s;
 }
 async function finishStepCapture() {
@@ -761,7 +780,7 @@ async function exportGuide({ format, title, subtitle, steps }) {
   const ext = { docx: 'docx', pdf: 'pdf', html: 'html', md: 'md' }[format];
   if (!ext) return null;
   const names = { docx: 'Word belgesi', pdf: 'PDF', html: 'Web sayfası', md: 'Markdown' };
-  if (process.env.SNAG_SELFTEST) return writeGuideExport(format, g, path.join(process.env.SNAG_SELFTEST, `export.${ext}`));
+  if (process.env.KADRAJ_SELFTEST) return writeGuideExport(format, g, path.join(process.env.KADRAJ_SELFTEST, `export.${ext}`));
   const r = await dialog.showSaveDialog(mainWin, {
     defaultPath: path.join(app.getPath('documents'), `${safeName(g.title)}.${ext}`),
     filters: [{ name: names[format], extensions: [ext] }],
@@ -782,7 +801,7 @@ async function writeGuideExport(format, g, out) {
     g.steps.forEach((s, i) => { if (s.png) fs.writeFileSync(path.join(folder, `adim_${String(i + 1).padStart(2, '0')}.png`), s.png); });
     fs.writeFileSync(out, guideMarkdown(g, (s, i) => `${encodeURI(folderName)}/adim_${String(i + 1).padStart(2, '0')}.png`));
   } else if (format === 'pdf') {
-    const tmp = path.join(app.getPath('temp'), `snagthat-guide-${Date.now()}.html`);
+    const tmp = path.join(app.getPath('temp'), `kadraj-guide-${Date.now()}.html`);
     fs.writeFileSync(tmp, guideHtml(g, (s) => `data:image/png;base64,${s.png.toString('base64')}`));
     const w = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
     try {
@@ -851,7 +870,7 @@ function setupIpc() {
   ipcMain.handle('capture:windows', async () => {
     const srcs = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 360, height: 220 } });
     return srcs
-      .filter((s) => s.name && s.name !== 'Snagthat' && !s.thumbnail.isEmpty())
+      .filter((s) => s.name && s.name !== 'Kadraj' && !s.thumbnail.isEmpty())
       .map((s) => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() }));
   });
   ipcMain.handle('capture:window', async (e, id) => {
@@ -928,7 +947,7 @@ function setupIpc() {
   });
   ipcMain.on('guide:reveal', (e, file) => { if (exportedFiles.has(file) && fs.existsSync(file)) shell.showItemInFolder(file); });
   ipcMain.on('guide:open', (e, file) => {
-    if (process.env.SNAG_SELFTEST) return;
+    if (process.env.KADRAJ_SELFTEST) return;
     if (exportedFiles.has(file) && fs.existsSync(file)) shell.openPath(file);
   });
   ipcMain.on('scroll:cancel', () => { const s = endScroll(); if (s && s.wasVisible) showMain(); });
@@ -983,6 +1002,7 @@ function setupIpc() {
 
   // documents
   ipcMain.handle('doc:load', (e, p) => {
+    if (!inCaptureDir(p) || !fs.existsSync(p)) return null;
     const m = metaPaths(p);
     let state = null;
     if (fs.existsSync(m.json) && fs.existsSync(m.orig)) {
@@ -1010,7 +1030,7 @@ function setupIpc() {
   });
   ipcMain.handle('doc:saveAs', async (e, { dataURL, name }) => {
     const r = await dialog.showSaveDialog(mainWin, {
-      defaultPath: path.join(app.getPath('desktop'), name || 'Snag.png'),
+      defaultPath: path.join(app.getPath('desktop'), name || 'Kadraj.png'),
       filters: [{ name: 'PNG', extensions: ['png'] }, { name: 'JPEG', extensions: ['jpg'] }],
     });
     if (r.canceled || !r.filePath) return null;
@@ -1066,7 +1086,8 @@ function setupIpc() {
 /* ---------------- app lifecycle ---------------- */
 app.on('second-instance', showMain);
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.snagthat.app');
+  app.setAppUserModelId('com.kadraj.app');
+  migrateFromSnagthat();
   loadSettings();
   ensureDirs();
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
@@ -1080,11 +1101,11 @@ app.whenReady().then(() => {
   createTray();
   registerShortcuts();
   setupUpdater();
-  if (process.env.SNAG_SELFTEST) {
+  if (process.env.KADRAJ_SELFTEST) {
     const tests = { scroll: runScrollTest, features: runFeatureTest };
-    (tests[process.env.SNAG_SELFTEST_MODE] || runSelfTest)(process.env.SNAG_SELFTEST).catch((e) => {
+    (tests[process.env.KADRAJ_SELFTEST_MODE] || runSelfTest)(process.env.KADRAJ_SELFTEST).catch((e) => {
       console.error('SELFTEST FAIL', e);
-      try { fs.writeFileSync(path.join(process.env.SNAG_SELFTEST, 'error.txt'), String(e && e.stack)); } catch { /* ignore */ }
+      try { fs.writeFileSync(path.join(process.env.KADRAJ_SELFTEST, 'error.txt'), String(e && e.stack)); } catch { /* ignore */ }
       app.exit(1);
     });
   }
@@ -1170,10 +1191,10 @@ async function runFeatureTest(outDir) {
   page.destroy();
 
   // ---- Smart Redact in the image editor ----
-  if (process.env.SNAG_TEST_IMAGE) {
+  if (process.env.KADRAJ_TEST_IMAGE) {
     ensureDirs();
     const file = newCapturePath('png');
-    fs.copyFileSync(process.env.SNAG_TEST_IMAGE, file);
+    fs.copyFileSync(process.env.KADRAJ_TEST_IMAGE, file);
     showMain();
     wc.send('capture:new', { file });
     await sleep(2500);

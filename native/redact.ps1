@@ -1,5 +1,5 @@
-﻿# Snagthat Smart Redact helper: Windows OCR (text + word boxes) and face detection.
-# Input: $env:SNAG_IN = path of a PNG/JPEG. Output: one JSON line on stdout.
+﻿# Kadraj Smart Redact helper: Windows OCR (text + word boxes) and face detection.
+# Input: $env:KADRAJ_IN = path of a PNG/JPEG. Output: one JSON line on stdout.
 # Runs fully offline on built-in Windows 10/11 APIs (Windows.Media.Ocr, Windows.Media.FaceAnalysis).
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -21,7 +21,7 @@ function Await($op, [Type]$t) {
 
 $out = @{ lines = @(); faces = @(); ocr = $true; faceOk = $true; errors = @() }
 try {
-  $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:SNAG_IN)) ([Windows.Storage.StorageFile])
+  $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:KADRAJ_IN)) ([Windows.Storage.StorageFile])
   $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
   $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
   $W = [int]$dec.PixelWidth; $H = [int]$dec.PixelHeight
