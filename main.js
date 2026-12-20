@@ -20,7 +20,7 @@ const TRAY_ICON = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png
 const CAPTURE_DIR = orOld(app.getPath('pictures'), 'Kadraj', 'Snagthat');
 const META_DIR = path.join(CAPTURE_DIR, '.snagthat');
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
-const DEFAULTS = { copyToClipboard: true, delay: 3, mic: false, fps: 30, openAtLogin: false };
+const DEFAULTS = { copyToClipboard: true, delay: 3, delayOn: false, mic: false, fps: 30, openAtLogin: false };
 
 let settings = { ...DEFAULTS };
 let mainWin = null;
@@ -62,6 +62,19 @@ function loadSettings() {
 function saveSettings() {
   fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+}
+
+const cleanDelay = (v) => Math.min(60, Math.max(1, Math.round(Number(v)) || DEFAULTS.delay));
+function changeSettings(patch) {
+  settings = { ...settings, ...patch };
+  settings.delay = cleanDelay(settings.delay);
+  saveSettings();
+  if ('openAtLogin' in patch) {
+    app.setLoginItemSettings({ openAtLogin: !!settings.openAtLogin, args: ['--hidden'] });
+  }
+  if (tray) buildTrayMenu();
+  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('settings:changed', settings);
+  return settings;
 }
 
 /* ---------------- windows ---------------- */
@@ -161,7 +174,8 @@ function buildTrayMenu() {
     { label: 'Bölge yakala\tPrtSc', click: () => startCapture('image') },
     { label: 'Tam ekran yakala\tCtrl+Shift+F', click: () => startCapture('fullscreen') },
     { label: 'Kaydırmalı yakala\tCtrl+Alt+S', click: () => startCapture('scroll') },
-    { label: 'Gecikmeli yakala', click: () => startCapture('image', { delay: settings.delay }) },
+    { label: `Gecikmeli bölge yakala (${settings.delay} sn)`, click: () => startCapture('image', { delay: settings.delay }) },
+    { label: 'Her görüntü yakalamada gecikme', type: 'checkbox', checked: settings.delayOn, click: (i) => changeSettings({ delayOn: i.checked }) },
     { label: 'Video kaydı\tCtrl+Shift+R', click: () => startCapture('video') },
     { label: 'Adım adım kılavuz kaydı\tCtrl+Shift+G', click: toggleStepCapture },
     { type: 'separator' },
@@ -209,13 +223,20 @@ async function grabScreens() {
   });
 }
 
+// the delay switch covers every image capture; video has its own countdown, steps start at the first click
+const captureDelay = (mode) => (settings.delayOn && mode !== 'video' ? settings.delay : 0);
 async function startCapture(mode, opts = {}) {
   if (busy || rec || sc || stepRec) return;
   busy = true;
   const wasVisible = !!(mainWin && mainWin.isVisible() && !mainWin.isMinimized());
   try {
     if (wasVisible) { mainWin.hide(); await sleep(300); }
-    if (opts.delay) await countdown(opts.delay);
+    const delay = opts.delay || captureDelay(mode);
+    if (delay && !(await countdown(delay))) {
+      busy = false;
+      if (wasVisible) showMain();
+      return;
+    }
     const shots = await grabScreens();
     if (mode === 'fullscreen') {
       const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -269,6 +290,7 @@ function finishImage(img) {
   mainWin.webContents.send('capture:new', { file, copied: settings.copyToClipboard });
 }
 
+// resolves to false when the user cancels with Esc
 async function countdown(sec) {
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const size = 180;
@@ -283,9 +305,16 @@ async function countdown(sec) {
   w.setAlwaysOnTop(true, 'screen-saver');
   w.loadFile(path.join(ROOT, 'renderer', 'countdown.html'), { query: { s: String(sec) } });
   w.once('ready-to-show', () => w.showInactive());
-  await sleep(sec * 1000);
+  let timer = null;
+  const done = await new Promise((resolve) => {
+    timer = setTimeout(() => resolve(true), sec * 1000);
+    try { globalShortcut.register('Escape', () => resolve(false)); } catch { /* ignore */ }
+  });
+  clearTimeout(timer);
+  globalShortcut.unregister('Escape');
   w.destroy();
-  await sleep(200);
+  if (done) await sleep(200);
+  return done;
 }
 
 /* ---------------- region chrome (border + control bar) ---------------- */
@@ -920,8 +949,7 @@ function setupIpc() {
 
   // app-triggered captures
   ipcMain.on('app:capture', (e, mode) => {
-    if (mode === 'delay') startCapture('image', { delay: settings.delay });
-    else if (mode === 'steps') startStepCapture();
+    if (mode === 'steps') startStepCapture();
     else startCapture(mode);
   });
   ipcMain.handle('capture:windows', async () => {
@@ -931,9 +959,18 @@ function setupIpc() {
       .map((s) => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() }));
   });
   ipcMain.handle('capture:window', async (e, id) => {
+    const delay = captureDelay('window');
+    if (delay) {
+      if (busy || rec || sc || stepRec) return false;
+      busy = true;
+      mainWin.hide();
+      const done = await countdown(delay);
+      busy = false;
+      if (!done) { showMain(); return 'cancelled'; }
+    }
     const srcs = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 3840, height: 2400 } });
     const s = srcs.find((x) => x.id === id);
-    if (!s || s.thumbnail.isEmpty()) return false;
+    if (!s || s.thumbnail.isEmpty()) { if (delay) showMain(); return false; }
     finishImage(s.thumbnail);
     return true;
   });
@@ -1133,14 +1170,7 @@ function setupIpc() {
   }));
   ipcMain.on('app:checkUpdate', () => checkUpdates(true));
   ipcMain.on('app:installUpdate', () => installUpdate());
-  ipcMain.handle('settings:set', (e, patch) => {
-    settings = { ...settings, ...patch };
-    saveSettings();
-    if ('openAtLogin' in patch) {
-      app.setLoginItemSettings({ openAtLogin: !!settings.openAtLogin, args: ['--hidden'] });
-    }
-    return settings;
-  });
+  ipcMain.handle('settings:set', (e, patch) => changeSettings(patch));
 }
 
 /* ---------------- app lifecycle ---------------- */

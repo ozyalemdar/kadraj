@@ -8,13 +8,13 @@
     position: absolute; inset: 10px; border-radius: 50%;
     background: rgba(18, 19, 24, .88); border: 3px solid #ff5a36;
     display: grid; place-items: center; color: #fff;
-    font: 700 72px "Segoe UI", sans-serif;
+    padding-bottom: 14px; font: 700 64px "Segoe UI", sans-serif;
   }
-  .c small { position: absolute; bottom: 30px; font: 500 12px "Segoe UI", sans-serif; color: #b9bccb; }
+  .c small { position: absolute; bottom: 24px; font: 500 12px "Segoe UI", sans-serif; color: #b9bccb; }
 </style>
 </head>
 <body>
-<div class="c"><span id="n"></span><small>yakalanıyor…</small></div>
+<div class="c"><span id="n"></span><small>Esc: iptal</small></div>
 <script>
   let s = Number(new URLSearchParams(location.search).get('s')) || 3;
   const n = document.getElementById('n');

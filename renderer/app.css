@@ -35,8 +35,22 @@ svg { width: 18px; height: 18px; flex: none; }
 .btn.cap.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; font-weight: 600; }
 .btn.cap.primary:hover { filter: brightness(1.08); }
 .btn.cap.rec svg { color: #ff3b30; }
+.delay-box { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--muted); padding-right: 10px; }
+.delay-box .btn { height: 34px; }
+.delay-box label { white-space: nowrap; }
+.delay-box.on { border-color: var(--accent); color: var(--text); }
+.delay-box.on .switch { background: var(--accent); }
+.delay-box.on .switch::after { transform: translateX(14px); }
+.delay-box input, #setDelay { width: 46px; height: 26px; padding: 0 2px 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; color-scheme: dark; }
 .btn.icon { width: 36px; padding: 0; justify-content: center; }
 .vsep { width: 1px; height: 24px; background: var(--line); margin: 0 6px; }
+
+/* the bar must never push the settings button out of the window */
+@media (max-width: 1560px) { #aCopy span, #aSaveAs span { display: none; } #aCopy, #aSaveAs { width: 36px; padding: 0; justify-content: center; } }
+@media (max-width: 1380px) { .btn.cap:not(.primary) { padding: 0 9px; } .topbar { gap: 8px; } .vsep { margin: 0 2px; } }
+@media (max-width: 1480px) { #aUpdate span { display: none; } }
+@media (max-width: 1310px) { .brand span { display: none; } }
+@media (max-width: 1230px) { .btn.cap:not(.primary) span, #delayToggle span { display: none; } }
 
 /* ---------- main ---------- */
 main { display: grid; grid-template-columns: 58px 1fr 244px; min-height: 0; }
@@ -194,6 +208,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
 .form .row { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 .form input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 .form select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin-left: auto; }
+.form #setDelay { margin-left: auto; }
 .sep { height: 1px; background: var(--line); }
 .muted { color: var(--muted); }
 .small { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; font-weight: 600; }

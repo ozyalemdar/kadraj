@@ -22,6 +22,11 @@ Windows için ekran yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran 
 
 Yakalamalar `Resimler\Kadraj` klasörüne kaydedilir ve panoya kopyalanır. Uygulamanın eski adıyla (Snagthat) oluşmuş bir klasör varsa o kullanılmaya devam eder.
 
+## Gecikme
+
+Üst çubuktaki **Gecikme** anahtarı açıkken bölge, tam ekran, kaydırmalı ve pencere yakalamaları geri sayımdan sonra başlar; bu sürede menü
+açmak gibi hazırlıkları yapabilirsiniz. Süre 1–60 saniye arasında seçilir, geri sayım `Esc` ile iptal edilir. Kısayollar için de geçerlidir.
+
 ## Adım adım kılavuz
 
 **Adımlar** düğmesine basın, çubuk hazır olunca işlemi normal şekilde yapın. Her tıklamada ekran görüntüsü alınır ve adım metni yazılır.

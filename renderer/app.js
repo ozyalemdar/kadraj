@@ -70,12 +70,15 @@ function buildTopbar() {
     ['fullscreen', 'fullscreen', 'Tam ekran', 'Tam ekran yakala (Ctrl+Shift+F)'],
     ['scroll', 'scroll', 'Kaydırmalı', 'Uzun sayfayı ya da geniş tabloyu kaydırarak tek görüntüde yakala (Ctrl+Alt+S)'],
     ['window', 'window', 'Pencere', 'Bir pencereyi yakala'],
-    ['delay', 'delay', 'Gecikmeli', 'Gecikmeli bölge yakalama (menüleri açmak için)'],
     ['steps', 'steps', 'Adımlar', 'Adım adım kılavuz: tıkladığınız her adımı otomatik kaydeder (Ctrl+Shift+G)'],
     ['video', 'video', 'Video', 'Ekran videosu kaydet (Ctrl+Shift+R)', 'rec'],
   ];
   $('#capGroup').innerHTML = caps.map(([id, icon, label, title, cls]) =>
-    `<button class="btn cap ${cls || ''}" data-cap="${id}" title="${title}">${svg(icon)}<span>${label}</span></button>`).join('');
+    `<button class="btn cap ${cls || ''}" data-cap="${id}" title="${title}">${svg(icon)}<span>${label}</span></button>`).join('') + `
+    <div class="delay-box" id="delayBox" title="Görüntü yakalamadan önce bekler; menü açmak gibi hazırlıklar için. Geri sayım Esc ile iptal edilir.">
+      <button class="btn" id="delayToggle" role="switch">${svg('delay')}<span>Gecikme</span><i class="switch"></i></button>
+      <label><input type="number" id="delaySec" min="1" max="60" step="1" aria-label="Gecikme süresi (saniye)"> sn</label>
+    </div>`;
 
   $('#actions').innerHTML = `
     <button class="btn update" id="aUpdate" style="display:none" title="Yeni sürümü yükle ve yeniden başlat"></button>
@@ -532,7 +535,7 @@ async function openWindowPicker() {
       grid.innerHTML = '<div class="loading">Yakalanıyor…</div>';
       const ok = await snag.invoke('capture:window', w.id);
       m.classList.add('hidden');
-      if (!ok) toast('Pencere yakalanamadı (simge durumunda olabilir)');
+      if (ok === false) toast('Pencere yakalanamadı (simge durumunda olabilir)');
     };
     grid.appendChild(d);
   }
@@ -568,7 +571,6 @@ async function openSettings() {
   $('#setClip').checked = settings.copyToClipboard;
   $('#setMic').checked = settings.mic;
   $('#setLogin').checked = settings.openAtLogin;
-  $('#setDelay').value = String(settings.delay);
   $('#setFps').value = String(settings.fps);
   $('#setDir').textContent = captureDir;
   $('#setKeys').innerHTML = shortcuts.map((s) =>
@@ -576,12 +578,21 @@ async function openSettings() {
      <span class="${s.ok ? 'good' : 'bad'}">${s.ok ? 'aktif' : 'başka uygulama kullanıyor'}</span>`).join('');
   $('#settings').classList.remove('hidden');
 }
+function showDelay(s) {
+  $('#delayBox').classList.toggle('on', s.delayOn);
+  $('#delayToggle').setAttribute('aria-checked', String(s.delayOn));
+  $('#delaySec').value = $('#setDelay').value = s.delay;
+}
 function bindSettings() {
   const set = (patch) => snag.invoke('settings:set', patch);
   $('#setClip').onchange = (e) => set({ copyToClipboard: e.target.checked });
   $('#setMic').onchange = (e) => set({ mic: e.target.checked });
   $('#setLogin').onchange = (e) => set({ openAtLogin: e.target.checked });
-  $('#setDelay').onchange = (e) => set({ delay: Number(e.target.value) });
+  for (const el of [$('#setDelay'), $('#delaySec')]) el.onchange = () => set({ delay: Number(el.value) });
+  $('#delaySec').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+  $('#delayToggle').onclick = () => set({ delayOn: !$('#delayBox').classList.contains('on') });
+  snag.on('settings:changed', showDelay);
+  snag.invoke('settings:get').then(({ settings }) => showDelay(settings));
   $('#setFps').onchange = (e) => set({ fps: Number(e.target.value) });
   document.querySelectorAll('.modal').forEach((m) => {
     m.addEventListener('mousedown', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.classList.add('hidden'); });

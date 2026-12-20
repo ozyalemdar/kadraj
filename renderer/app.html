@@ -77,8 +77,8 @@
       <label class="row"><input type="checkbox" id="setClip"> Yakalamadan sonra panoya kopyala</label>
       <label class="row"><input type="checkbox" id="setMic"> Video kaydında mikrofon sesini al</label>
       <label class="row"><input type="checkbox" id="setLogin"> Windows açılışında arka planda başlat</label>
-      <label class="row">Gecikmeli yakalama süresi
-        <select id="setDelay"><option>2</option><option>3</option><option>5</option><option>10</option></select> sn</label>
+      <label class="row">Gecikme süresi
+        <input type="number" id="setDelay" min="1" max="60" step="1"> sn (1–60)</label>
       <label class="row">Video kare hızı
         <select id="setFps"><option>15</option><option>24</option><option>30</option><option>60</option></select> fps</label>
       <div class="sep"></div>
