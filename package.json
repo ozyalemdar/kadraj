@@ -1,11 +1,14 @@
 {
   "name": "snagthat",
   "productName": "Snagthat",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Ekran görüntüsü yakalama, açıklama ekleme, kaydırmalı yakalama ve ekran kaydı masaüstü uygulaması",
   "author": "ozyalemdar",
   "license": "UNLICENSED",
-  "repository": { "type": "git", "url": "https://github.com/ozyalemdar/snagthat.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ozyalemdar/snagthat.git"
+  },
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -18,9 +21,20 @@
     "appId": "com.snagthat.app",
     "productName": "Snagthat",
     "artifactName": "Snagthat-Setup-${version}.${ext}",
-    "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "stitch.js", "renderer/**", "assets/**"],
-    "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "stitch.js",
+      "renderer/**",
+      "assets/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
@@ -31,7 +45,12 @@
       "deleteAppDataOnUninstall": false
     },
     "publish": [
-      { "provider": "github", "owner": "ozyalemdar", "repo": "snagthat", "releaseType": "release" }
+      {
+        "provider": "github",
+        "owner": "ozyalemdar",
+        "repo": "snagthat",
+        "releaseType": "release"
+      }
     ]
   },
   "devDependencies": {
