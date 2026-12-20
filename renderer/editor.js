@@ -22,6 +22,7 @@
     pen: { color: '#ff3b30', width: 4, shadow: false },
     blur: { width: 4 },
     smart: {},
+    ocr: {},
   };
   let styles;
   try { styles = { ...DEFAULT_STYLES, ...JSON.parse(localStorage.getItem('snag.styles') || '{}') }; } catch { styles = { ...DEFAULT_STYLES }; }
@@ -30,6 +31,7 @@
     img: null, path: null, objects: [], crop: null, scale: 1, tool: 'arrow', sel: null,
     undo: [], redo: [], drag: null, editing: null, saveT: null, saving: null, lastPropT: 0, raf: false,
     boxes: null, boxKey: null, hover: null,
+    ocr: null, picked: [],
   };
   const handlers = {};
   const emit = (ev, ...a) => (handlers[ev] || []).forEach((f) => f(...a));
@@ -37,7 +39,7 @@
   /* ---------- geometry helpers ---------- */
   const k = () => cv.getBoundingClientRect().width / (S.crop ? S.crop.w : 1) || 1;
   const norm = (o) => ({ x: Math.min(o.x, o.x + o.w), y: Math.min(o.y, o.y + o.h), w: Math.abs(o.w), h: Math.abs(o.h) });
-  const font = (o) => `600 ${o.size}px "Segoe UI", "Segoe UI Emoji", sans-serif`;
+  const font = (o, size = o.size) => `${o.weight || 600} ${size}px "${o.family || 'Segoe UI'}", "Segoe UI", "Segoe UI Emoji", sans-serif`;
   function hexToRgb(h) {
     const m = h.replace('#', '');
     const n = parseInt(m.length === 3 ? m.split('').map((c) => c + c).join('') : m, 16);
@@ -201,6 +203,60 @@
     S.objects.push(o); S.sel = o;
     return o;
   }
+  /* ---------- text recognition ----------
+     S.ocr holds the recognised lines and the moves that were in effect when the picture was scanned. Lines touched
+     by a change since then are hidden, and come back when that change is undone. */
+  const cutKey = (o) => JSON.stringify([o.sx, o.sy, o.w, o.h, Math.round(o.x), Math.round(o.y), o.from || 0, !!o.gone]);
+  function textLines() {
+    if (!S.ocr) return [];
+    const now = cuts().filter(moved), keys = new Set(now.map(cutKey));
+    const changedCuts = now.filter((o) => !S.ocr.keys.has(cutKey(o))).concat(S.ocr.cuts.filter((o) => !keys.has(cutKey(o))));
+    return S.ocr.lines.filter((l) => !blurred(l.rect)
+      && !changedCuts.some((o) => (!o.from && Elements.overlap(srcRect(o), l.rect)) || (!o.gone && Elements.overlap(norm(o), l.rect))));
+  }
+  const grow = (r, n) => ({ x: r.x - n, y: r.y - n, w: r.w + n * 2, h: r.h + n * 2 });
+  const lineAt = (p) => textLines().find((l) => Elements.inside(grow(l.rect, 3), p)) || null;
+  // same size, weight and place as the writing it replaces
+  function matchText(line) {
+    const W = S.img.naturalWidth, H = S.img.naturalHeight, g = grow(line.rect, 2);
+    const x = Math.max(0, Math.floor(g.x)), y = Math.max(0, Math.floor(g.y));
+    const w = Math.min(W, Math.ceil(g.x + g.w)) - x, h = Math.min(H, Math.ceil(g.y + g.h)) - y;
+    const src = document.createElement('canvas');
+    src.width = w; src.height = h;
+    const sg = src.getContext('2d');
+    sg.drawImage(baseImage(), -x, -y);
+    const i = TextLines.ink(sg.getImageData(0, 0, w, h));
+    if (!i) return null;
+    let best = null;
+    ctx.save();
+    ctx.textBaseline = 'top';
+    for (const family of ['Segoe UI', 'Arial']) {
+      for (const weight of [400, 600, 700]) {
+        ctx.font = font({ family, weight }, 100);
+        const m = ctx.measureText(line.text);
+        const size = (i.h / (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent)) * 100;
+        const err = Math.abs(((m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * size) / 100 - i.w) + (family === 'Arial' ? i.w * 0.01 : 0);
+        if (size > 0 && (!best || err < best.err)) best = { err, family, weight, size, left: m.actualBoundingBoxLeft, asc: m.actualBoundingBoxAscent };
+      }
+    }
+    ctx.restore();
+    if (!best) return null;
+    const size = Math.max(6, Math.round(best.size * 2) / 2);
+    return {
+      type: 'text', text: line.text, color: i.color, size, weight: best.weight, family: best.family, plain: true, fill: false, shadow: false,
+      x: x + i.x + (best.left * size) / 100, y: y + i.y + (best.asc * size) / 100 - size * 0.08,
+    };
+  }
+  const erase = (line) => { const o = addCut(grow(line.rect, 2)); if (o) o.gone = true; S.sel = null; return o; };
+  function editLine(line) {
+    const snap = snapshot();
+    const o = matchText(line);
+    if (!o || !erase(line)) return;
+    S.picked = []; S.hover = null;
+    o._replace = { snap, text: line.text };
+    S.objects.push(o);
+    startTextEdit(o);
+  }
   const nextCut = () => cuts().reduce((m, o) => Math.max(m, o.id), 0) + 1;
   function handles(o) {
     if (o.type === 'arrow' || o.type === 'line') return [{ id: 'p1', x: o.x1, y: o.y1 }, { id: 'p2', x: o.x2, y: o.y2 }];
@@ -292,10 +348,12 @@
       g.fillStyle = contrast(o.color);
       m.lines.forEach((l, i) => g.fillText(l, o.x + m.pad, o.y + m.pad + i * m.lh + o.size * 0.08));
     } else {
-      g.lineJoin = 'round';
-      g.lineWidth = Math.max(3, o.size / 6);
-      g.strokeStyle = contrast(o.color);
-      m.lines.forEach((l, i) => g.strokeText(l, o.x, o.y + i * m.lh + o.size * 0.08));
+      if (!o.plain) {
+        g.lineJoin = 'round';
+        g.lineWidth = Math.max(3, o.size / 6);
+        g.strokeStyle = contrast(o.color);
+        m.lines.forEach((l, i) => g.strokeText(l, o.x, o.y + i * m.lh + o.size * 0.08));
+      }
       g.shadowColor = 'transparent';
       g.fillStyle = o.color;
       m.lines.forEach((l, i) => g.fillText(l, o.x, o.y + i * m.lh + o.size * 0.08));
@@ -393,6 +451,19 @@
     if (S.drag && S.drag.temp) drawObj(ctx, S.drag.temp);
     if (!exporting) {
       if (S.sel && S.objects.includes(S.sel) && S.sel !== S.editing) drawSelection(S.sel);
+      if (S.tool === 'ocr' && S.ocr) {
+        const kk = k();
+        ctx.save();
+        ctx.lineWidth = 1 / kk;
+        for (const l of textLines()) {
+          const r = grow(l.rect, 2), on = S.picked.includes(l);
+          ctx.fillStyle = on ? 'rgba(62,166,255,.34)' : l === S.hover ? 'rgba(62,166,255,.2)' : 'rgba(62,166,255,.07)';
+          ctx.fillRect(r.x, r.y, r.w, r.h);
+          ctx.strokeStyle = on || l === S.hover ? '#3ea6ff' : 'rgba(62,166,255,.45)';
+          ctx.strokeRect(r.x, r.y, r.w, r.h);
+        }
+        ctx.restore();
+      }
       const frame = S.drag && S.drag.type === 'area' ? cropRect(S.drag) : S.tool === 'smart' && !S.drag ? S.hover : null;
       if (frame) {
         ctx.save();
@@ -447,7 +518,9 @@
   }
 
   /* ---------- undo / state ---------- */
-  const snapshot = () => JSON.stringify({ objects: S.objects, crop: S.crop });
+  // fields starting with _ only live while a text is being edited
+  const bare = (k, v) => (k[0] === '_' ? undefined : v);
+  const snapshot = () => JSON.stringify({ objects: S.objects, crop: S.crop }, bare);
   function pushUndo() {
     S.undo.push(snapshot());
     if (S.undo.length > 150) S.undo.shift();
@@ -456,7 +529,7 @@
   function restore(json) {
     const s = JSON.parse(json);
     const cropChanged = JSON.stringify(s.crop) !== JSON.stringify(S.crop);
-    S.objects = s.objects; S.crop = s.crop; S.sel = null; S.hover = null;
+    S.objects = s.objects; S.crop = s.crop; S.sel = null; S.hover = null; S.picked = [];
     if (cropChanged) { render(); fit(); }
     changed();
     emit('sel');
@@ -480,7 +553,7 @@
     clearTimeout(S.saveT); S.saveT = null;
     if (!S.path || !S.img) return;
     const p = S.path;
-    S.saving = snag.invoke('doc:save', { path: p, dataURL: exportDataURL(), state: { objects: S.objects, crop: S.crop } });
+    S.saving = snag.invoke('doc:save', { path: p, dataURL: exportDataURL(), state: JSON.parse(snapshot()) });
     await S.saving;
     S.saving = null;
     emit('saved', p);
@@ -497,7 +570,7 @@
     const m = textMetrics(o);
     te.style.left = `${cv.offsetLeft + (o.x - S.crop.x + m.pad) * kk}px`;
     te.style.top = `${cv.offsetTop + (o.y - S.crop.y + m.pad) * kk}px`;
-    te.style.font = `600 ${o.size * kk}px "Segoe UI", sans-serif`;
+    te.style.font = font(o, o.size * kk);
     te.style.lineHeight = '1.25';
     te.style.color = o.fill ? contrast(o.color) : o.color;
     te.style.background = o.fill ? o.color : 'rgba(255,255,255,.85)';
@@ -528,6 +601,17 @@
     S.editing = null;
     te.style.display = 'none';
     const text = te.value.replace(/\s+$/, '');
+    if (o._replace) {
+      const { snap, text: was } = o._replace;
+      delete o._replace;
+      if (text === was) { S.objects = JSON.parse(snap).objects; S.sel = null; } else {
+        S.undo.push(snap); S.redo = [];
+        o.text = text;
+        if (!text) { S.objects = S.objects.filter((x) => x !== o); S.sel = null; }
+      }
+      changed(); emit('sel');
+      return;
+    }
     if (o._new) {
       delete o._new;
       if (text) { pushUndo(); o.text = text; S.objects.push(o); S.sel = o; changed(); }
@@ -564,6 +648,19 @@
     if (S.sel && S.objects.includes(S.sel)) {
       const h = handleAt(S.sel, p);
       if (h) { S.drag = { type: 'handle', h, snap: snapshot(), moved: false }; return; }
+    }
+    if (t === 'ocr') {
+      // writing that was already replaced is a normal text object
+      const o = hitTest(p);
+      if (o && o.type === 'text') { S.picked = []; startTextEdit(o); return; }
+      const l = lineAt(p);
+      S.sel = null; S.hover = null;
+      if (!l) S.picked = [];
+      else if (e.ctrlKey || e.shiftKey) S.picked = S.picked.includes(l) ? S.picked.filter((q) => q !== l) : S.picked.concat(l);
+      else S.picked = [l];
+      S.drag = { type: 'lines', start: p, cur: p, moved: false };
+      render(); emit('sel');
+      return;
     }
     if (t === 'smart') {
       const snap = snapshot();
@@ -615,6 +712,12 @@
     if (!S.img) return;
     const p = docPoint(e);
     const d = S.drag;
+    if (!d && S.tool === 'ocr') {
+      const l = lineAt(p);
+      cv.style.cursor = l ? 'text' : 'default';
+      if (l !== S.hover) { S.hover = l; requestRender(); }
+      return;
+    }
     if (!d && S.tool === 'smart') {
       const o = hitCut(p);
       const el = o ? null : Elements.pick(boxes(), p, e.altKey);
@@ -649,6 +752,14 @@
       moveObj(S.sel, p.x - d.last.x, p.y - d.last.y); d.last = p; d.moved = true;
     } else if (d.type === 'handle') {
       applyHandle(S.sel, d.h, p); d.moved = true;
+    } else if (d.type === 'lines') {
+      d.cur = p;
+      if (Math.hypot(p.x - d.start.x, p.y - d.start.y) > 5 / k()) d.moved = true;
+      if (d.moved) {
+        const r = cropRect(d);
+        r.w = Math.max(1, r.w); r.h = Math.max(1, r.h);
+        S.picked = textLines().filter((l) => Elements.overlap(l.rect, r));
+      }
     } else if (d.type === 'crop' || d.type === 'area') {
       d.cur = p;
     }
@@ -666,6 +777,8 @@
     } else if (d.type === 'move' || d.type === 'handle') {
       if (S.sel && S.sel.type === 'cut') { S.sel.x = Math.round(S.sel.x); S.sel.y = Math.round(S.sel.y); }
       if (d.moved || d.isNew) { S.undo.push(d.snap); S.redo = []; changed(); if (S.sel && S.sel.type === 'cut') emit('sel'); } else render();
+    } else if (d.type === 'lines') {
+      render(); emit('sel');
     } else if (d.type === 'area') {
       const r = cropRect(d);
       if (r.w > 4 && r.h > 4 && addCut(r)) { S.undo.push(d.snap); S.redo = []; changed(); emit('sel'); } else render();
@@ -679,6 +792,8 @@
 
   cv.addEventListener('dblclick', (e) => {
     if (!S.img) return;
+    if (S.editing) return;
+    if (S.tool === 'ocr') { const l = lineAt(docPoint(e)); if (l) editLine(l); return; }
     const o = hitTest(docPoint(e));
     if (o && o.type === 'text') startTextEdit(o);
   });
@@ -748,6 +863,7 @@
       S.crop = (d.state && d.state.crop) || { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
       S.undo = []; S.redo = []; S.sel = null; S.editing = null; S.drag = null;
       S.boxes = null; S.boxKey = null; S.hover = null; baseKey = null; lifted = new Map();
+      S.ocr = null; S.picked = [];
       render(); fit();
       emit('sel'); emit('change');
     },
@@ -761,7 +877,7 @@
     setTool(t) {
       if (S.editing) te.blur();
       S.tool = t;
-      S.hover = null;
+      S.hover = null; S.picked = [];
       if (t !== 'select' && S.sel && typeToTool(S.sel) !== t) S.sel = null;
       render(); emit('sel');
     },
@@ -769,7 +885,27 @@
     canUndo: () => S.undo.length > 0,
     canRedo: () => S.redo.length > 0,
     exportDataURL,
+    /* text recognition */
+    textScanned: () => !!S.ocr,
+    textSource() { const c = document.createElement('canvas'); c.width = S.img.naturalWidth; c.height = S.img.naturalHeight; c.getContext('2d').drawImage(baseImage(), 0, 0); return { url: c.toDataURL('image/png'), cuts: JSON.stringify(cuts().filter(moved)) }; },
+    setText(lines, at) {
+      const list = JSON.parse(at);
+      S.ocr = { lines: TextLines.toLines({ lines }), cuts: list, keys: new Set(list.map(cutKey)) };
+      S.picked = []; render(); emit('sel');
+    },
+    textInfo: () => { const all = textLines(); return { count: all.length, picked: S.picked.filter((l) => all.includes(l)).map((l) => l.text) }; },
+    allText: () => textLines().map((l) => l.text).join('\n'),
+    editText() { if (S.picked.length === 1) editLine(S.picked[0]); },
+    eraseText() {
+      if (!S.picked.length) return;
+      const snap = snapshot();
+      const n = S.picked.slice().filter(erase).length;
+      S.picked = []; S.hover = null;
+      if (n) { S.undo.push(snap); S.redo = []; changed(); }
+      emit('sel');
+    },
     deleteSel() {
+      if (S.tool === 'ocr' && S.picked.length) { this.eraseText(); return; }
       if (!S.sel || !S.objects.includes(S.sel)) return;
       pushUndo();
       // deleting a lifted element erases it from the picture
@@ -806,7 +942,7 @@
       moveObj(S.sel, dx, dy); changed();
       if (S.sel.type === 'cut') emit('sel');
     },
-    deselect() { S.sel = null; render(); emit('sel'); },
+    deselect() { S.sel = null; S.picked = []; render(); emit('sel'); },
     // Smart Redact: add pixelation boxes (image pixel rects) as one undo step; skips areas already blurred
     addRedactions(rects) {
       if (!S.img) return 0;

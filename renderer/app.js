@@ -20,6 +20,8 @@ const ICONS = {
   back: '<rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M20 8v12H8"/>',
   select: '<path d="M5 3l14 8-6.5 1.8L9.5 19z"/>',
   smart: '<rect x="3" y="3" width="11" height="7" rx="2" stroke-dasharray="2.5 2.5"/><path d="M10 12l10 4-4.3 1.7L14 22z"/>',
+  ocr: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 9V8h8v1M12 8v8M10.5 16h3"/>',
+  edit: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
   crop: '<path d="M6 2v14h14M2 6h14v14"/>',
   arrow: '<path d="M5 19L18 6M9 5.5h9.5V15"/>',
   line: '<path d="M5 19L19 5"/>',
@@ -40,7 +42,7 @@ const ICONS = {
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
 const TOOLS = [
-  ['select', 'Seç / taşı', 'V'], ['crop', 'Kırp', 'C'], ['smart', 'Akıllı taşı', 'M'], null,
+  ['select', 'Seç / taşı', 'V'], ['crop', 'Kırp', 'C'], ['smart', 'Akıllı taşı', 'M'], ['ocr', 'Metin tanıma', 'O'], null,
   ['arrow', 'Ok', 'A'], ['line', 'Çizgi', 'L'], ['rect', 'Dikdörtgen', 'R'], ['ellipse', 'Elips', 'E'], null,
   ['text', 'Metin', 'T'], ['callout', 'Etiket (kutulu metin)', 'K'], ['step', 'Adım numarası', 'N'], null,
   ['highlight', 'Vurgulayıcı', 'H'], ['pen', 'Serbest çizim', 'P'], ['blur', 'Bulanıklaştır', 'B'],
@@ -119,6 +121,10 @@ function updateActions() {
 }
 
 async function copyCurrent() {
+  if (current && current.type === 'image' && Editor.tool === 'ocr') {
+    const { picked } = Editor.textInfo();
+    if (picked.length) { copyText(picked.join('\n')); return; }
+  }
   if (isGuide()) { snag.send('clip:text', Guide.plainText()); toast('Adımlar metin olarak kopyalandı'); return; }
   if (!current || current.type !== 'image') return;
   snag.send('clip:image', Editor.exportDataURL());
@@ -151,6 +157,31 @@ function buildTools() {
 function setTool(t) {
   Editor.setTool(t);
   document.querySelectorAll('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
+  if (t === 'ocr' && !Editor.textScanned()) scanText();
+}
+function copyText(text) { snag.send('clip:text', text); toast('Metin kopyalandı'); }
+
+/* ---------- text recognition ---------- */
+let reading = false;
+async function scanText() {
+  if (!current || current.type !== 'image' || !Editor.hasImage() || reading) return;
+  reading = true;
+  const it = current;
+  let again = false;
+  renderProps();
+  try {
+    const src = Editor.textSource();
+    const res = await snag.invoke('redact:text', src.url);
+    if (current !== it) { again = true; return; }
+    if (res.error) { toast(`Metin okunamadı: ${res.error}`, 5000); return; }
+    if (!res.ocr) { toast('Windows metin tanıma dili bulunamadı', 5000); return; }
+    Editor.setText(res.lines, src.cuts);
+    if (!Editor.textInfo().count) toast('Görüntüde metin bulunamadı', 3500);
+  } catch (err) { toast(`Metin okunamadı: ${err.message || err}`, 5000); } finally {
+    reading = false;
+    renderProps();
+    if (again && Editor.tool === 'ocr' && !Editor.textScanned()) scanText();
+  }
 }
 
 /* ---------- properties panel ---------- */
@@ -204,6 +235,21 @@ function renderProps() {
     html += `<div><h3>Seçim</h3><div class="hint">Bir nesneye tıklayarak seçin, sürükleyerek taşıyın, köşelerden boyutlandırın.
       Metni düzenlemek için çift tıklayın. <kbd>Del</kbd> siler, ok tuşları kaydırır.</div></div>`;
   }
+  if (info.kind === 'ocr') {
+    const { count, picked } = Editor.textInfo();
+    if (reading) html += '<div class="hint">Metin okunuyor…</div>';
+    else if (picked.length) {
+      html += `<div><h3>${picked.length > 1 ? `${picked.length} satır seçili` : 'Seçili metin'}</h3><div class="hint" id="pOcrText" style="white-space:pre-wrap;user-select:text;max-height:160px;overflow:auto"></div>
+        <div class="btn-row" style="margin-top:8px"><button class="sbtn primary" id="pOcrCopy" title="Metni kopyala (Ctrl+C)">${svg('copy')}Kopyala</button>
+        ${picked.length === 1 ? `<button class="sbtn" id="pOcrEdit" title="Metni değiştir (çift tıklama)">${svg('edit')}Düzenle</button>` : ''}
+        <button class="sbtn danger" id="pOcrDel" title="Metni görüntüden sil (Del)">${svg('trash')}Sil</button></div></div>`;
+    } else {
+      html += `<div><h3>Metin tanıma</h3><div class="hint"><p>${Editor.textScanned() ? `${count} satır bulundu. ` : ''}Bir satıra tıklayıp kopyalayın ya da silin, çift tıklayıp değiştirin. Sürükleyerek birden çok satır seçebilirsiniz.</p>
+        <p>Görüntü bilgisayarınızda okunur, hiçbir yere gönderilmez.</p></div>
+        <div class="btn-row" style="margin-top:8px">${count ? `<button class="sbtn primary" id="pOcrAll">${svg('copy')}Tüm metni kopyala</button>` : ''}
+        <button class="sbtn" id="pOcrScan">Yeniden tara</button></div></div>`;
+    }
+  }
   if (info.kind === 'smart' && !info.selected) {
     html += `<div><h3>Akıllı taşı</h3><div class="hint">
       <p>Görüntüdeki düğme, yazı, simge ve kutular otomatik algılanır. Üzerine gelin, sürükleyip taşıyın; eski yeri zemin rengiyle dolar.</p>
@@ -237,6 +283,7 @@ function renderProps() {
       <button class="sbtn danger" id="pClear">Tüm açıklamaları temizle</button></div></div>`;
   }
   el.innerHTML = html;
+  if ($('#pOcrText')) $('#pOcrText').textContent = Editor.textInfo().picked.join('\n');
 
   el.querySelectorAll('[data-color]').forEach((b) => { b.onclick = () => { Editor.setProp('color', b.dataset.color); renderProps(); }; });
   const pc = $('#pColor');
@@ -256,6 +303,11 @@ function renderProps() {
   on('#pDup', () => Editor.duplicateSel());
   on('#pFront', () => Editor.order(1));
   on('#pBack', () => Editor.order(-1));
+  on('#pOcrCopy', () => copyText(Editor.textInfo().picked.join('\n')));
+  on('#pOcrEdit', () => Editor.editText());
+  on('#pOcrDel', () => Editor.eraseText());
+  on('#pOcrAll', () => copyText(Editor.allText()));
+  on('#pOcrScan', scanText);
   on('#pPutBack', () => Editor.putBack());
   on('#pDel', () => Editor.deleteSel());
   on('#pClear', () => Editor.clearAll());
@@ -440,6 +492,7 @@ async function openItem(it) {
     appEl.classList.remove('has-video');
     appEl.classList.add('has-image');
     try { await Editor.open(it.path); } catch (err) { toast(`Açılamadı: ${err.message || err}`); }
+    if (Editor.tool === 'ocr') scanText();
   } else {
     await Editor.close();
     appEl.classList.remove('has-image');

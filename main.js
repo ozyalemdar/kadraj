@@ -528,6 +528,17 @@ async function scanSensitive(file) {
   return { items, summary: summarize(items), ocr: ocr.ocr, faceOk: ocr.faceOk, lang: ocr.lang, errors: ocr.errors || [] };
 }
 
+/* Text recognition for the editor, which sends the picture as it looks after moves and text edits. */
+async function scanText(dataURL) {
+  const tmp = path.join(app.getPath('temp'), `kadraj-ocr-${process.pid}-${Date.now()}.png`);
+  try {
+    fs.writeFileSync(tmp, Buffer.from(dataURL.split(',')[1], 'base64'));
+    const r = await runPs('redact.ps1', { SNAG_IN: tmp, SNAG_TEXTONLY: '1' });
+    const failed = (r.errors || []).filter((x) => x !== 'no-ocr-language');
+    return failed.length && !(r.lines || []).length ? { error: failed[0] } : { ocr: r.ocr, lines: r.lines || [] };
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
 /* ---------------- step capture ---------------- */
 const GUIDE_DIR = path.join(CAPTURE_DIR, 'Kılavuzlar');
 const exportedFiles = new Set();
@@ -1040,6 +1051,9 @@ function setupIpc() {
     const m = metaPaths(p);
     const base = !raw && fs.existsSync(m.json) && fs.existsSync(m.orig) ? m.orig : p;
     try { return await scanSensitive(base); } catch (err) { return { error: err.message }; }
+  });
+  ipcMain.handle('redact:text', async (e, dataURL) => {
+    try { return await scanText(String(dataURL)); } catch (err) { return { error: err.message }; }
   });
   ipcMain.on('clip:image', (e, dataURL) => clipboard.writeImage(nativeImage.createFromDataURL(dataURL)));
   ipcMain.on('clip:text', (e, text) => clipboard.writeText(String(text)));

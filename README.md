@@ -33,6 +33,11 @@ Klavyeyle yazılanlar kaydedilmez.
 Bulanıklaştır aracındaki **Hassas bilgileri karart** düğmesi e-posta, telefon, kart numarası, IBAN, T.C. kimlik no, IP adresi ve yüzleri
 bulup karartır. Tarama Windows'un kendi metin tanımasıyla bilgisayarda yapılır. Her şeyi yakalayamayabilir, paylaşmadan önce sonucu kontrol edin.
 
+## Metin tanıma
+
+**Metin tanıma** aracı (`O`) görüntüdeki yazıları bulur. Satırları kopyalayabilir, silebilir ya da çift tıklayıp değiştirebilirsiniz;
+yeni yazı eskisinin rengine ve boyutuna uydurulur. Okuma Windows'un kendi metin tanımasıyla bilgisayarda yapılır, harf hataları olabilir.
+
 ## Akıllı taşı
 
 **Akıllı taşı** aracı (`M`) görüntüdeki düğme, yazı, simge ve kutuları algılar; sürükleyerek taşıyabilir, çoğaltabilir ya da silebilirsiniz.
@@ -43,7 +48,7 @@ Boşalan yer çevresindeki zeminle doldurulur. Bu yüzden düz zeminlerde temiz 
 ```powershell
 npm install
 npm start          # uygulamayı geliştirme modunda çalıştırır
-npm test           # birleştirici, akıllı karartma ve akıllı taşıma testleri
+npm test           # birleştirici, akıllı karartma, akıllı taşıma ve metin tanıma testleri
 npm run dist       # dist\ altında kurulum dosyası üretir (yayınlamaz)
 ```
 

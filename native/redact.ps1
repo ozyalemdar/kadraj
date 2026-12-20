@@ -1,5 +1,6 @@
 ﻿# Kadraj Smart Redact helper: Windows OCR (text + word boxes) and face detection.
 # Input: $env:SNAG_IN = path of a PNG/JPEG. Output: one JSON line on stdout.
+# $env:SNAG_TEXTONLY = 1 skips face detection.
 # Runs fully offline on built-in Windows 10/11 APIs (Windows.Media.Ocr, Windows.Media.FaceAnalysis).
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -52,30 +53,34 @@ try {
     $max = [int][Windows.Media.Ocr.OcrEngine]::MaxImageDimension
     # small UI text is recognised far better at 2x
     $s = if ($W * 2 -le $max) { 2.0 } elseif ($W -le $max) { 1.0 } else { [double]$max / $W }
-    $tileH = [int][Math]::Floor($max / $s) - 8
-    $overlap = 160
-    $y = 0
-    while ($y -lt $H) {
-      $th = [Math]::Min($tileH, $H - $y)
-      $bmp = Get-Tile $y $th $s ([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8)
-      $res = Await ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
-      foreach ($ln in $res.Lines) {
-        $words = @()
-        foreach ($wd in $ln.Words) {
-          $r = $wd.BoundingRect
-          $words += @{ t = $wd.Text; x = [Math]::Round($r.X / $s, 1); y = [Math]::Round($r.Y / $s + $y, 1); w = [Math]::Round($r.Width / $s, 1); h = [Math]::Round($r.Height / $s, 1) }
+    # some short or large texts are only found at another scale, so text recognition adds a second pass
+    $scales = if ($env:SNAG_TEXTONLY -and $s -eq 2.0) { 2.0, 1.5 } else { , $s }
+    foreach ($s in $scales) {
+      $tileH = [int][Math]::Floor($max / $s) - 8
+      $overlap = 160
+      $y = 0
+      while ($y -lt $H) {
+        $th = [Math]::Min($tileH, $H - $y)
+        $bmp = Get-Tile $y $th $s ([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8)
+        $res = Await ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+        foreach ($ln in $res.Lines) {
+          $words = @()
+          foreach ($wd in $ln.Words) {
+            $r = $wd.BoundingRect
+            $words += @{ t = $wd.Text; x = [Math]::Round($r.X / $s, 1); y = [Math]::Round($r.Y / $s + $y, 1); w = [Math]::Round($r.Width / $s, 1); h = [Math]::Round($r.Height / $s, 1) }
+          }
+          if ($words.Count) { $out.lines += , @{ words = $words } }
         }
-        if ($words.Count) { $out.lines += , @{ words = $words } }
+        $bmp.Dispose()
+        if ($y + $th -ge $H) { break }
+        $y += $th - $overlap
       }
-      $bmp.Dispose()
-      if ($y + $th -ge $H) { break }
-      $y += $th - $overlap
     }
   }
 
   # ---- faces ----
   try {
-    if (-not [Windows.Media.FaceAnalysis.FaceDetector]::IsSupported) { $out.faceOk = $false }
+    if ($env:SNAG_TEXTONLY -or -not [Windows.Media.FaceAnalysis.FaceDetector]::IsSupported) { $out.faceOk = $false }
     else {
       $fd = Await ([Windows.Media.FaceAnalysis.FaceDetector]::CreateAsync()) ([Windows.Media.FaceAnalysis.FaceDetector])
       $fd.MinDetectableFaceSize = New-Object Windows.Graphics.Imaging.BitmapSize -Property @{ Width = 24; Height = 24 }

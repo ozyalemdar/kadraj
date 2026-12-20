@@ -13,7 +13,7 @@
   "scripts": {
     "start": "electron .",
     "icon": "node scripts/make-icon.js",
-    "test": "node scripts/test-stitch.js && node scripts/test-redact.js && node scripts/test-elements.js",
+    "test": "node scripts/test-stitch.js && node scripts/test-redact.js && node scripts/test-elements.js && node scripts/test-textlines.js",
     "dist": "electron-builder --win nsis --publish never",
     "release": "node scripts/release.js"
   },
